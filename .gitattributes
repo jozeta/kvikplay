@@ -1,0 +1,2 @@
+# The version file is read by CMake, CI and tests: always LF, so no stray \r on Windows.
+VERSION text eol=lf
