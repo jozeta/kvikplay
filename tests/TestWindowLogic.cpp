@@ -10,7 +10,7 @@ using namespace kvikplay;
 
 static void testWheel() {
     std::cout << "[TestWindowLogic] Wheel: one step per notch, none for trackpad trickles..." << std::endl;
-    WheelAccumulator v(120);
+    WheelAccumulator v(120, false);
     CHECK(v.add(120, Qt::NoScrollPhase) == 1);   // classic wheel notch
     CHECK(v.add(-120, Qt::NoScrollPhase) == -1);
     // A trackpad swipe: many small deltas add up to one step, not one per event.
@@ -23,7 +23,7 @@ static void testWheel() {
     for (int i = 0; i < 50; ++i) CHECK(v.add(30, Qt::ScrollMomentum) == 0);
     CHECK(v.pending() == 0);
 
-    WheelAccumulator h(40);
+    WheelAccumulator h(40, false);
     CHECK(h.add(20, Qt::ScrollUpdate) == 0);
     CHECK(h.add(20, Qt::ScrollUpdate) == 1);
     CHECK(h.pending() == 0);
@@ -31,7 +31,7 @@ static void testWheel() {
 
     // A slow notch of a mouse that reports less than 120 per notch (macOS acceleration,
     // high-resolution wheels) still steps: a wheel event after a pause steps at once.
-    WheelAccumulator slow(120);
+    WheelAccumulator slow(120, true);
     CHECK(slow.add(15, Qt::NoScrollPhase) == 1);
     slow.reset(); // the pause between notches
     CHECK(slow.add(-20, Qt::NoScrollPhase) == -1);
@@ -40,8 +40,13 @@ static void testWheel() {
     steps = 0;
     for (int i = 0; i < 16; ++i) steps += std::abs(slow.add(15, Qt::NoScrollPhase));
     CHECK(steps == 2); // the first event, then 8 x 15 = 120 more (15 events in all)
+    // Without that option (Windows: touchpads also arrive with no scroll phase), a small
+    // event after a pause only accumulates.
+    WheelAccumulator win(120, false);
+    CHECK(win.add(6, Qt::NoScrollPhase) == 0);
+    CHECK(win.add(120, Qt::NoScrollPhase) == 1);
     // A trackpad touch after a pause does not step on its own.
-    WheelAccumulator pad(120);
+    WheelAccumulator pad(120, true);
     CHECK(pad.add(15, Qt::ScrollBegin) == 0);
     CHECK(pad.add(15, Qt::ScrollUpdate) == 0);
 }
@@ -147,9 +152,14 @@ static void testModifiers() {
     CHECK(!isPlayerKeyModifierFree(Qt::ControlModifier)); // Cmd on macOS
     CHECK(!isPlayerKeyModifierFree(Qt::MetaModifier));    // Control on macOS
     CHECK(!isPlayerKeyModifierFree(Qt::ControlModifier | Qt::ShiftModifier));
+    CHECK(isPlayerKeyModifierFree(Qt::AltModifier));
+#ifdef Q_OS_WIN
     // AltGr on Windows arrives as Ctrl+Alt: [ and ] on Nordic/German layouts are typed so.
     CHECK(isPlayerKeyModifierFree(Qt::ControlModifier | Qt::AltModifier));
-    CHECK(isPlayerKeyModifierFree(Qt::AltModifier));
+#else
+    // On macOS Ctrl+Alt is Cmd+Option: a system chord, not a player key.
+    CHECK(!isPlayerKeyModifierFree(Qt::ControlModifier | Qt::AltModifier));
+#endif
 }
 
 static void testPersistence() {

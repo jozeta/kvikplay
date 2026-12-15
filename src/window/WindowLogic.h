@@ -17,11 +17,13 @@ namespace kvikplay {
 // Sums scroll deltas until they reach a threshold, then reports one step (+1 or -1)
 // and starts over. Trackpads and smooth-scrolling mice send many small events per
 // gesture; a classic wheel sends 120 per notch. Momentum (the glide after the fingers
-// lift) is ignored. A wheel event (no scroll phase) after a pause (reset()) steps at
-// once, so a slow notch that reports less than 120 still does something.
+// lift) is ignored. With stepAtRest (macOS, where only real mouse wheels arrive without
+// a scroll phase), a wheel event after a pause (reset()) steps at once, so a slow notch
+// that reports less than 120 still does something. Not on Windows: precision touchpads
+// arrive there without a scroll phase too.
 class WheelAccumulator {
 public:
-    explicit WheelAccumulator(int threshold) : m_threshold(threshold) {}
+    explicit WheelAccumulator(int threshold, bool stepAtRest) : m_threshold(threshold), m_stepAtRest(stepAtRest) {}
 
     // Returns +1, -1 or 0 (nothing to do yet).
     int add(int delta, Qt::ScrollPhase phase);
@@ -30,6 +32,7 @@ public:
 
 private:
     int m_threshold;
+    bool m_stepAtRest;
     int m_sum{0};
     bool m_rested{true};
 };
@@ -78,8 +81,9 @@ private:
 };
 
 // Player shortcuts are single keys (Shift allowed); with Cmd/Ctrl (or the macOS Control
-// key) held they belong to the system, e.g. Cmd+C, Cmd+M. Ctrl+Alt is AltGr on Windows,
-// which types [ and ] on many layouts, so it stays a player key.
+// key) held they belong to the system, e.g. Cmd+C, Cmd+M. On Windows Ctrl+Alt is AltGr,
+// which types [ and ] on many layouts, so it stays a player key there (on macOS it is
+// Cmd+Option, a system chord).
 bool isPlayerKeyModifierFree(Qt::KeyboardModifiers modifiers);
 
 // Window geometry is remembered only for the normal window, not fullscreen or PiP.

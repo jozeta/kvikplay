@@ -146,12 +146,16 @@ private:
     QPoint m_pressPos;
     QPoint m_rightPressPos;
     QPoint m_rightPressGlobalPos;
-    WheelAccumulator m_wheelX{40};  // trackpad swipe left/right
-    WheelAccumulator m_wheelY{120}; // wheel notch / vertical swipe
+#ifdef Q_OS_MACOS
+    static constexpr bool kWheelStepAtRest = true;  // only real wheels lack a scroll phase
+#else
+    static constexpr bool kWheelStepAtRest = false; // touchpads lack one too
+#endif
+    WheelAccumulator m_wheelX{40, kWheelStepAtRest};  // trackpad swipe left/right
+    WheelAccumulator m_wheelY{120, kWheelStepAtRest}; // wheel notch / vertical swipe
     ClickActivation m_activation;
     std::optional<VideoSize> m_lastVideoSize;   // last real video size from mpv
     std::optional<VideoSize> m_fittedVideoSize; // the video the normal window was sized for
-    QMetaObject::Connection m_pipAfterFullscreen; // re-applies PiP once fullscreen has ended
     bool m_wasActiveOnRightPress{false};
     bool m_rightClickMenuShown{false};
     bool m_draggingWindow{false};

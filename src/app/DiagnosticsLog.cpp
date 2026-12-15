@@ -21,6 +21,9 @@ void writeLocked(const char* category, const QString& text) {
         g_full = true;
         return;
     }
+    // Another Kvikplay window may have appended since: write at the file's current end.
+    // (O_APPEND does this on Unix; on Windows QFile's Append only seeks once at open.)
+    g_file.seek(g_file.size());
     const QString line = QStringLiteral("%1 [%2] %3\n")
                              .arg(g_clock.elapsed(), 7)
                              .arg(QLatin1String(category), text.trimmed());

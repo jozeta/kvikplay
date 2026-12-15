@@ -10,7 +10,7 @@ int WheelAccumulator::add(int delta, Qt::ScrollPhase phase) {
     if (phase == Qt::ScrollMomentum) {
         return 0;
     }
-    if (phase == Qt::NoScrollPhase && m_rested && delta != 0) {
+    if (m_stepAtRest && phase == Qt::NoScrollPhase && m_rested && delta != 0) {
         m_rested = false;
         m_sum = 0;
         return delta > 0 ? 1 : -1;
@@ -114,7 +114,11 @@ bool ClickActivation::justActivated(qint64 nowMs) const {
 
 bool isPlayerKeyModifierFree(Qt::KeyboardModifiers modifiers) {
     const bool command = modifiers & (Qt::ControlModifier | Qt::MetaModifier);
+#ifdef Q_OS_WIN
     const bool altGr = (modifiers & Qt::ControlModifier) && (modifiers & Qt::AltModifier);
+#else
+    const bool altGr = false;
+#endif
     return !command || altGr;
 }
 

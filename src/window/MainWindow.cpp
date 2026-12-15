@@ -626,7 +626,8 @@ void MainWindow::fitWindowToVideo(const VideoSize& video) {
 void MainWindow::refitAfterLeavingFullscreenOrPiP() {
     // A file opened in fullscreen/PiP only changed the aspect lock; give the normal window
     // that video's shape too, or it keeps the old one under the new lock.
-    if (needsRefitAfterLeaving(m_fittedVideoSize, m_lastVideoSize)) {
+    // Still in PiP (fullscreen entered from PiP and left again): PiP refits when it ends.
+    if (!m_isPiP && needsRefitAfterLeaving(m_fittedVideoSize, m_lastVideoSize)) {
         fitWindowToVideo(*m_lastVideoSize);
     }
 }
@@ -646,7 +647,6 @@ void MainWindow::applyPiPGeometry() {
 void MainWindow::togglePictureInPicture() {
     if (m_isPiP) {
         m_isPiP = false;
-        QObject::disconnect(m_pipAfterFullscreen);
         if (m_prePiPGeometry.isValid()) {
             setGeometry(m_prePiPGeometry);
         }
@@ -654,8 +654,7 @@ void MainWindow::togglePictureInPicture() {
         refitAfterLeavingFullscreenOrPiP();
         m_overlay->showOsd(QStringLiteral("Exit Picture-in-Picture"));
     } else {
-        const bool wasFullscreen = m_isFullscreen;
-        if (wasFullscreen) {
+        if (m_isFullscreen) {
             // Leave fullscreen first, so PiP returns to the normal window, not to a
             // fullscreen-sized one that still believes it is fullscreen.
             const QRect normal = m_normalGeometry;
@@ -669,18 +668,7 @@ void MainWindow::togglePictureInPicture() {
 
         applyPiPGeometry();
         applyAlwaysOnTop(true);
-        if (wasFullscreen && windowHandle()) {
-            // Leaving native fullscreen can finish after this (macOS animates it) and put
-            // the normal geometry back: apply the PiP geometry again once it has ended.
-            QObject::disconnect(m_pipAfterFullscreen);
-            m_pipAfterFullscreen = connect(windowHandle(), &QWindow::windowStateChanged, this,
-                [this](Qt::WindowState state) {
-                    if (state == Qt::WindowFullScreen) return;
-                    QObject::disconnect(m_pipAfterFullscreen);
-                    if (m_isPiP) applyPiPGeometry();
-                });
-            QTimer::singleShot(2000, this, [this]() { QObject::disconnect(m_pipAfterFullscreen); });
-        }
+
         m_overlay->showOsd(QStringLiteral("Picture-in-Picture"));
     }
 }
