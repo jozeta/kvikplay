@@ -100,6 +100,11 @@ void TimelineSlider::paintEvent(QPaintEvent* /*event*/) {
 }
 
 void TimelineSlider::mousePressEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && m_duration <= 0.0) {
+        // Length not known (yet): there is no time to seek to, and 0 s is not it.
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::LeftButton) {
         m_dragging = true;
         double ratio = ratioFromEvent(event);
@@ -141,7 +146,9 @@ void TimelineSlider::mouseReleaseEvent(QMouseEvent* event) {
         m_dragging = false;
         double ratio = ratioFromEvent(event);
         setValue(static_cast<int>(ratio * 10000));
-        emit seekRequested(ratio * m_duration, true);
+        if (m_duration > 0.0) { // a new file with no length yet can arrive mid-drag
+            emit seekRequested(ratio * m_duration, true);
+        }
         if (!rect().contains(event->pos())) {
             m_hovered = false;
             emit hoverLeft();
@@ -199,7 +206,9 @@ PlaybackOverlay::PlaybackOverlay(QWidget* parent)
     , m_endTimeButton(new QPushButton(this))
     , m_previewCard(new TimelinePreviewCard(this))
     , m_volumeControl(new VolumeControl(this))
-    , m_osdNotification(new OsdNotification(this))
+    // The OSD is a sibling above the overlay, not a child: the overlay hides itself
+    // after fading out, and messages (errors, "Resumed at", chapters) must still show.
+    , m_osdNotification(new OsdNotification(parent ? parent : this))
     , m_opacityEffect(new QGraphicsOpacityEffect(this))
     , m_fadeAnimation(new QPropertyAnimation(m_opacityEffect, "opacity", this))
     , m_fwdHoldTimer(new QTimer(this)) {
@@ -361,6 +370,7 @@ void PlaybackOverlay::onHoverMoved(double seconds, int localX) {
     m_previewCard->updatePosition(sliderPosInOverlay.x(), m_timelineSlider->y(), width());
     m_previewCard->show();
     m_previewCard->raise();
+    m_hoverSeconds = seconds;
     emit thumbnailRequested(seconds);
 }
 
@@ -369,7 +379,12 @@ void PlaybackOverlay::onHoverLeft() {
     m_previewCard->clearThumbnail();
 }
 
-void PlaybackOverlay::setThumbnail(double /*seconds*/, const QImage& img) {
+void PlaybackOverlay::setThumbnail(double seconds, const QImage& img) {
+    // The worker answers requests in its own time: a frame for an earlier hover
+    // position would show the wrong picture over the time now under the pointer.
+    if (std::abs(seconds - m_hoverSeconds) > 0.5) {
+        return;
+    }
     if (m_previewCard && m_previewCard->isVisible()) {
         m_previewCard->setThumbnail(img);
     }
@@ -445,6 +460,19 @@ void PlaybackOverlay::hideOverlay() {
     m_fadeAnimation->setStartValue(m_opacityEffect->opacity());
     m_fadeAnimation->setEndValue(0.0);
     m_fadeAnimation->start();
+}
+
+bool PlaybackOverlay::isInteracting() const {
+    return m_timelineSlider->isDragging() || m_volumeControl->isSliderDown();
+}
+
+bool PlaybackOverlay::event(QEvent* event) {
+    const bool result = QWidget::event(event);
+    if (event->type() == QEvent::ZOrderChange && m_osdNotification &&
+        m_osdNotification->parentWidget() != this) {
+        m_osdNotification->raise(); // messages stay above the controls
+    }
+    return result;
 }
 
 void PlaybackOverlay::paintEvent(QPaintEvent* /*event*/) {

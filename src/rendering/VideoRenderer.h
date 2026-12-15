@@ -19,6 +19,8 @@ public:
     void setMpvHandle(mpv_handle* mpv);
     void setMediaInfo(const MediaInfo& info);
     bool hasVideo() const { return m_hasVideo; }
+    // Video that starts after FILE_LOADED (video-params arrive later).
+    void setHasVideo(bool hasVideo);
     // True once initializeGL() has run (successfully or not). Files must not be
     // loaded before then: mpv's "libmpv" video output needs the render context, and
     // without it mpv silently falls back to the "null" output (no picture).

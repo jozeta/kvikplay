@@ -9,8 +9,9 @@ namespace kvikplay {
 
 // Messages in the middle of the picture: a dark capsule for text ("+10 s", "Speed 1.5×")
 // or a round ring for the volume level. Paints its own fade instead of using a
-// QGraphicsOpacityEffect: it lives inside PlaybackOverlay, which already has one, and
-// nested graphics effects make Qt fail to paint.
+// QGraphicsOpacityEffect: PlaybackOverlay has one, and nesting graphics effects (as when
+// the OSD lived inside the overlay) makes Qt fail to paint. It is now a sibling above
+// the overlay, so it shows while the controls are hidden.
 class OsdNotification : public QWidget {
     Q_OBJECT
     Q_PROPERTY(qreal opacity READ opacity WRITE setOpacity)

@@ -4,12 +4,14 @@
 #include <memory>
 #include <QPoint>
 #include <QTimer>
+#include <optional>
 #include "player/MediaPlayer.h"
 #include "player/FolderIndex.h"
 #include "update/UpdateManager.h"
 #include "player/ThumbnailWorker.h"
 #include "rendering/VideoRenderer.h"
 #include "window/AspectRatioManager.h"
+#include "window/WindowLogic.h"
 #include "ui/PlaybackOverlay.h"
 #include "ui/ContextMenu.h"
 #include "platform/PlatformIntegration.h"
@@ -89,6 +91,7 @@ private slots:
     void onChapterChanged(int index, const QString& title);
 
     void toggleFullscreen();
+    // From the menu: changes and remembers the setting.
     void setAlwaysOnTop(bool top);
     void showFileAssociationsDialog();
     void showAboutDialog();
@@ -99,6 +102,8 @@ private slots:
 private:
     Qt::Edges hitTestEdges(const QPoint& pos) const;
     void updateCursorForEdges(Qt::Edges edges);
+    // Applies always-on-top without saving it (PiP turns it on only for a while).
+    void applyAlwaysOnTop(bool top);
     void updateRendererGeometry();
     void fitAndPositionWindow(const QSize& targetSize, const QPoint& preferredCenter);
     void launchNewWindow(const QString& filePath);
@@ -137,9 +142,10 @@ private:
     QPoint m_pressPos;
     QPoint m_rightPressPos;
     QPoint m_rightPressGlobalPos;
-    int m_accumulatedScrollX{0};
-    qint64 m_lastActivationTime{0};
-    bool m_activatedByMouseClick{false};
+    WheelAccumulator m_wheelX{40};  // trackpad swipe left/right
+    WheelAccumulator m_wheelY{120}; // wheel notch / vertical swipe
+    ClickActivation m_activation;
+    std::optional<VideoSize> m_lastVideoSize; // last real video size from mpv
     bool m_wasActiveOnRightPress{false};
     bool m_rightClickMenuShown{false};
     bool m_draggingWindow{false};

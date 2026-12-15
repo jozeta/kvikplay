@@ -102,6 +102,8 @@ set(KVIKPLAY_SOURCES
     src/ui/HelpDialog.cpp
     src/ui/FileAssociationDialog.h
     src/ui/FileAssociationDialog.cpp
+    src/window/WindowLogic.h
+    src/window/WindowLogic.cpp
     src/platform/PlatformIntegration.h
     src/platform/PlatformIntegration.cpp
     src/platform/SingleInstance.h
@@ -274,6 +276,15 @@ target_include_directories(test_aspect_ratio PRIVATE src)
 target_link_libraries(test_aspect_ratio PRIVATE Qt6::Core)
 add_test(NAME test_aspect_ratio COMMAND test_aspect_ratio)
 
+add_executable(test_window_logic
+    tests/TestWindowLogic.cpp
+    src/window/WindowLogic.h
+    src/window/WindowLogic.cpp
+)
+target_include_directories(test_window_logic PRIVATE src)
+target_link_libraries(test_window_logic PRIVATE Qt6::Widgets)
+add_test(NAME test_window_logic COMMAND test_window_logic)
+
 add_executable(test_settings
     tests/TestSettings.cpp
     src/config/SettingsManager.h
@@ -364,6 +375,23 @@ target_include_directories(test_overlay_render PRIVATE src)
 target_link_libraries(test_overlay_render PRIVATE Qt6::Widgets Qt6::Svg)
 add_test(NAME test_overlay_render COMMAND test_overlay_render)
 
+add_executable(test_overlay_behaviour
+    tests/TestOverlayBehaviour.cpp
+    src/ui/PlaybackOverlay.h
+    src/ui/PlaybackOverlay.cpp
+    src/ui/VolumeControl.h
+    src/ui/VolumeControl.cpp
+    src/ui/OsdNotification.h
+    src/ui/OsdNotification.cpp
+    src/ui/TimelinePreviewCard.h
+    src/ui/TimelinePreviewCard.cpp
+    src/ui/TimeFormat.h
+    resources/resources.qrc
+)
+target_include_directories(test_overlay_behaviour PRIVATE src)
+target_link_libraries(test_overlay_behaviour PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME test_overlay_behaviour COMMAND test_overlay_behaviour)
+
 add_executable(test_diagnostics_log tests/TestDiagnosticsLog.cpp src/app/DiagnosticsLog.h src/app/DiagnosticsLog.cpp)
 target_include_directories(test_diagnostics_log PRIVATE src)
 target_link_libraries(test_diagnostics_log PRIVATE Qt6::Core)
@@ -418,7 +446,7 @@ add_test(NAME test_version_consistency
 
 # Run every test from the source tree (so test_media/ is found from any build
 # folder) and point the settings at a throwaway folder instead of the user's.
-set(KVIKPLAY_TESTS test_format_registry test_aspect_ratio test_settings test_playback test_thumbnails test_folder_index test_context_menu test_update test_time_format test_overlay_render test_render_api test_diagnostics_log test_platform)
+set(KVIKPLAY_TESTS test_format_registry test_aspect_ratio test_window_logic test_settings test_playback test_thumbnails test_folder_index test_context_menu test_update test_time_format test_overlay_render test_overlay_behaviour test_render_api test_diagnostics_log test_platform)
 set_tests_properties(${KVIKPLAY_TESTS} PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     ENVIRONMENT "KVIKPLAY_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
