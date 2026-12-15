@@ -30,11 +30,6 @@ int main(int argc, char* argv[]) {
 
     kvikplay::Application app(argc, argv);
 
-    kvikplay::DiagnosticsLog::open(kvikplay::SettingsManager::instance().logFilePath());
-    kvikplay::DiagnosticsLog::write("app", QStringLiteral("Kvikplay %1 on %2 (%3), Qt %4")
-        .arg(QStringLiteral(KVIKPLAY_VERSION), QSysInfo::prettyProductName(),
-             QSysInfo::currentCpuArchitecture(), QString::fromLatin1(qVersion())));
-
     if (app.versionRequested()) {
 #ifdef _WIN32
         // A GUI-subsystem exe has no console; borrow the one it was started from.
@@ -51,7 +46,8 @@ int main(int argc, char* argv[]) {
     // window, unless the user chose "Open in New Window". macOS does this natively
     // (one process, QFileOpenEvent), so these are no-ops there.
     bool cascade = app.cascadeRequested();
-    if (kvikplay::SingleInstance::anotherInstanceRunning()) {
+    const bool anotherInstance = kvikplay::SingleInstance::anotherInstanceRunning();
+    if (anotherInstance) {
         const QString file = app.initialFile();
         if (!file.isEmpty() && !kvikplay::SettingsManager::instance().externalOpenInNewWindow()) {
             if (kvikplay::SingleInstance::sendToRunningInstance(file)) {
@@ -60,6 +56,15 @@ int main(int argc, char* argv[]) {
         }
         cascade = true;
     }
+
+    // Opened only now: --version and a launch that hands its file over must not wipe the
+    // running instance's log, and a second window appends to the shared file.
+    kvikplay::DiagnosticsLog::open(kvikplay::SettingsManager::instance().logFilePath(), 1024 * 1024,
+        anotherInstance ? kvikplay::DiagnosticsLog::OpenMode::Append : kvikplay::DiagnosticsLog::OpenMode::Truncate);
+    kvikplay::DiagnosticsLog::write("app", QStringLiteral("Kvikplay %1 on %2 (%3), Qt %4%5")
+        .arg(QStringLiteral(KVIKPLAY_VERSION), QSysInfo::prettyProductName(),
+             QSysInfo::currentCpuArchitecture(), QString::fromLatin1(qVersion()),
+             anotherInstance ? QStringLiteral(", second instance") : QString()));
 
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/app_icon.svg")));
 

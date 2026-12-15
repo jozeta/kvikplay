@@ -36,7 +36,7 @@ void qtMessageHandler(QtMsgType type, const QMessageLogContext& context, const Q
 }
 } // namespace
 
-void open(const QString& filePath, qint64 maxBytes) {
+void open(const QString& filePath, qint64 maxBytes, OpenMode mode) {
     {
         QMutexLocker lock(&g_mutex);
         if (g_file.isOpen()) g_file.close();
@@ -44,7 +44,8 @@ void open(const QString& filePath, qint64 maxBytes) {
         g_full = false;
         g_maxBytes = maxBytes;
         g_clock.start();
-        if (!g_file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return;
+        const QIODevice::OpenMode how = mode == OpenMode::Append ? QIODevice::Append : QIODevice::Truncate;
+        if (!g_file.open(QIODevice::WriteOnly | how | QIODevice::Text)) return;
     }
     if (!g_previousHandler) {
         g_previousHandler = qInstallMessageHandler(qtMessageHandler);

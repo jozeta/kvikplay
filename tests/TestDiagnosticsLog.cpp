@@ -37,6 +37,23 @@ int main(int argc, char* argv[]) {
     DiagnosticsLog::flush();
     CHECK(QFile(path).size() < 200);
 
+    // A second instance (Windows "Open in New Window") shares the file with the first:
+    // it appends instead of wiping the running instance's log.
+    std::cout << "[TestDiagnosticsLog] Append mode keeps the existing lines..." << std::endl;
+    DiagnosticsLog::write("app", QStringLiteral("first instance line"));
+    DiagnosticsLog::flush();
+    DiagnosticsLog::open(path, 4096, DiagnosticsLog::OpenMode::Append);
+    DiagnosticsLog::write("app", QStringLiteral("second instance line"));
+    DiagnosticsLog::flush();
+    {
+        QFile g(path);
+        CHECK(g.open(QIODevice::ReadOnly));
+        const QString all = QString::fromUtf8(g.readAll());
+        CHECK(all.contains(QStringLiteral("[app] first instance line")));
+        CHECK(all.contains(QStringLiteral("[app] second instance line")));
+        CHECK(all.indexOf(QStringLiteral("first instance")) < all.indexOf(QStringLiteral("second instance")));
+    }
+
     std::cout << "[TestDiagnosticsLog] All tests passed!" << std::endl;
     return 0;
 }
