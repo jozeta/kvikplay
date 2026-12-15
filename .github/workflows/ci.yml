@@ -69,7 +69,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: Package
         run: |
-          version=$(sed -n 's/^project(Kvikplay VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          version=$(head -n1 VERSION)
           scripts/package_windows_msys2.sh build "$version"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

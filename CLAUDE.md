@@ -92,8 +92,9 @@ popup menu.
   the gap in the README's platform table.
 - **Untrusted input.** File names, track and chapter titles and any media metadata are untrusted:
   show them as plain text (`Qt::PlainText`), never as Qt rich text.
-- **One version number.** `project(Kvikplay VERSION x.y.z)` in `CMakeLists.txt` is the source;
-  README, CHANGELOG, Info.plist and the Windows `.rc` must match it.
+- **One version number.** The `VERSION` file is the source (`CMakeLists.txt` reads it into
+  `project()`, CI reads it for the Windows zip name); README, CHANGELOG, Info.plist and the
+  Windows `.rc` must match it (`test_version_consistency`).
 - libmpv requires `LC_NUMERIC=C`; keep the `setlocale` calls.
 - The render context must be freed before the mpv core is destroyed (see `~MainWindow`).
 - Never load a file before `VideoRenderer` has created its render context

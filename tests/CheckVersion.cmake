@@ -1,5 +1,12 @@
-# HYG-VERSION-1/2: one version number, from project(VERSION) in CMakeLists.txt.
+# HYG-VERSION-1/2: one version number, from the VERSION file (CMakeLists.txt reads it).
 # Run with: cmake -DVERSION=<x.y.z> -DSRC=<source dir> -P CheckVersion.cmake
+if(NOT EXISTS "${SRC}/VERSION")
+    message(FATAL_ERROR "VERSION file is missing")
+endif()
+file(STRINGS "${SRC}/VERSION" file_version LIMIT_COUNT 1)
+if(NOT file_version STREQUAL VERSION)
+    message(FATAL_ERROR "VERSION says '${file_version}' but the build uses ${VERSION}")
+endif()
 file(READ "${SRC}/README.md" readme)
 file(READ "${SRC}/CHANGELOG.md" changelog)
 file(READ "${SRC}/packaging/macos/Info.plist.in" plist)
