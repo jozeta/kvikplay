@@ -238,17 +238,19 @@ void MpvController::handleMpvEvent(mpv_event* event) {
 void MpvController::handlePropertyChange(uint64_t id, mpv_event_property* prop) {
     const bool isDouble = prop->format == MPV_FORMAT_DOUBLE;
     const bool isFlag = prop->format == MPV_FORMAT_FLAG;
+    const bool isNone = prop->format == MPV_FORMAT_NONE;
 
     switch (id) {
+    // MPV_FORMAT_NONE: the property is unavailable (file unloaded or failed to load).
     case PropTimePos:
-        if (isDouble) {
-            m_position = *static_cast<double*>(prop->data);
+        if (isDouble || isNone) {
+            m_position = isDouble ? *static_cast<double*>(prop->data) : 0.0;
             emit positionChanged(m_position);
         }
         break;
     case PropDuration:
-        if (isDouble) {
-            m_duration = *static_cast<double*>(prop->data);
+        if (isDouble || isNone) {
+            m_duration = isDouble ? *static_cast<double*>(prop->data) : 0.0;
             m_mediaInfo.duration = m_duration;
             emit durationChanged(m_duration);
         }
@@ -299,6 +301,8 @@ void MpvController::handlePropertyChange(uint64_t id, mpv_event_property* prop) 
         if (prop->format == MPV_FORMAT_INT64) {
             m_currentChapter = static_cast<int>(*static_cast<int64_t*>(prop->data));
             emit chapterChanged(m_currentChapter, currentChapterTitle());
+        } else if (isNone) {
+            m_currentChapter = -1; // no chapters; no OSD for this
         }
         break;
     case PropChapterList:
@@ -484,6 +488,12 @@ void MpvController::loadFile(const QString& filePath) {
     QFileInfo fi(filePath);
     m_mediaInfo.fileName = fi.fileName();
     m_mediaInfo.title = fi.completeBaseName();
+    // Nothing of the previous file may survive a failed load.
+    m_position = 0.0;
+    m_duration = 0.0;
+    m_currentChapter = -1;
+    emit positionChanged(m_position);
+    emit durationChanged(m_duration);
 
     QByteArray pathBytes = filePath.toUtf8();
     const char* cmd[] = {"loadfile", pathBytes.constData(), nullptr};

@@ -237,6 +237,12 @@ int main(int argc, char* argv[]) {
         app.processEvents();
     }
     CHECK(errorOccurred);
+    // Nothing is loaded now: position, duration and chapter must not keep the last file's values.
+    CHECK(waitFor(app, [&] { return player.position() == 0.0 && player.duration() == 0.0; }, 1000));
+    std::cout << "  after failed load: position " << player.position() << ", duration " << player.duration()
+              << ", chapter " << player.currentChapter() << std::endl;
+    CHECK(player.mediaInfo().duration == 0.0);
+    CHECK(player.currentChapter() == -1);
 
     // Item 13 + 16: libmpv is hardened and starts without its built-in Lua scripts.
     std::cout << "[TestPlayback] Testing hardened mpv options..." << std::endl;
