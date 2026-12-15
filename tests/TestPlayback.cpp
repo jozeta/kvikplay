@@ -54,6 +54,41 @@ int main(int argc, char* argv[]) {
         CHECK(vo == QStringLiteral("libmpv"));
     }
 
+    // Resume on open: MainWindow::onMediaLoaded seeks to the saved position from the
+    // mediaLoaded signal. mpv reports "duration" only after FILE_LOADED, so the seek used
+    // to be clamped to 0 (first file) or to the previous file's duration.
+    std::cout << "[TestPlayback] Testing seek from mediaLoaded (resume)..." << std::endl;
+    {
+        MediaPlayer resumePlayer;
+        CHECK(resumePlayer.initialize(MediaPlayer::VideoOutput::Headless));
+        double resumeAt = 2.0;
+        double durationAtLoad = -1.0;
+        auto c = QObject::connect(&resumePlayer, &MediaPlayer::mediaLoaded, [&](const MediaInfo& info) {
+            durationAtLoad = info.duration;
+            resumePlayer.seekAbsolute(resumeAt);
+            resumePlayer.pause();
+        });
+        resumePlayer.openMedia(findTestMedia(QStringLiteral("test_media/test_16_9.mp4"))); // 3.0 s
+        CHECK(waitFor(app, [&] { return durationAtLoad >= 0.0; }));
+        std::cout << "  duration at mediaLoaded: " << durationAtLoad << std::endl;
+        CHECK(std::abs(durationAtLoad - 3.0) < 0.1);
+        CHECK(waitFor(app, [&] { return resumePlayer.state() == PlaybackState::Paused &&
+                                        std::abs(resumePlayer.position() - resumeAt) < 0.3; }, 3000));
+        std::cout << "  position after resume: " << resumePlayer.position() << std::endl;
+
+        // A longer second file: the seek must not be clamped to the first file's 3 s.
+        durationAtLoad = -1.0;
+        resumeAt = 4.0;
+        resumePlayer.openMedia(findTestMedia(QStringLiteral("test_media/test_multi_track.mkv"))); // 5.0 s
+        CHECK(waitFor(app, [&] { return durationAtLoad >= 0.0; }));
+        std::cout << "  duration at mediaLoaded: " << durationAtLoad << std::endl;
+        CHECK(std::abs(durationAtLoad - 5.0) < 0.1);
+        CHECK(waitFor(app, [&] { return resumePlayer.state() == PlaybackState::Paused &&
+                                        std::abs(resumePlayer.position() - resumeAt) < 0.3; }, 3000));
+        std::cout << "  position after resume: " << resumePlayer.position() << std::endl;
+        QObject::disconnect(c);
+    }
+
     // No window in this test: decode without a video output.
     MediaPlayer player;
     bool initOk = player.initialize(MediaPlayer::VideoOutput::Headless);

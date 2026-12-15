@@ -163,6 +163,14 @@ void MpvController::handleMpvEvent(mpv_event* event) {
             if (!t.isEmpty() && t != m_mediaInfo.fileName) m_mediaInfo.title = t.left(200);
             mpv_free(title);
         }
+        // The "duration" property change arrives only after FILE_LOADED, but mediaLoaded
+        // listeners (resume) seek right away and seekAbsolute clamps to the duration.
+        double duration = 0.0;
+        if (mpv_get_property(m_mpv, "duration", MPV_FORMAT_DOUBLE, &duration) >= 0 && duration > 0.0) {
+            m_duration = duration;
+            m_mediaInfo.duration = duration;
+            emit durationChanged(m_duration);
+        }
         m_state = m_isPaused ? PlaybackState::Paused : PlaybackState::Playing;
         if (char* vo = mpv_get_property_string(m_mpv, "current-vo")) {
             DiagnosticsLog::write("app", QStringLiteral("file loaded; video output: %1").arg(QString::fromUtf8(vo)));
@@ -527,7 +535,8 @@ void MpvController::seekRelative(double seconds) {
 
 void MpvController::seekAbsolute(double seconds, bool exact) {
     if (!m_mpv) return;
-    double clamped = std::clamp(seconds, 0.0, std::max(0.0, m_duration));
+    // Unknown duration (not reported yet): only clamp the lower bound; mpv clamps the rest.
+    const double clamped = m_duration > 0.0 ? std::clamp(seconds, 0.0, m_duration) : std::max(0.0, seconds);
     QByteArray secStr = QByteArray::number(clamped, 'f', 2);
     const char* mode = exact ? "absolute+exact" : "absolute+keyframes";
     const char* cmd[] = {"seek", secStr.constData(), mode, nullptr};
