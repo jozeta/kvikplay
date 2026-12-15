@@ -21,6 +21,26 @@ enum PropId : uint64_t {
     PropTimePos = 1, PropDuration, PropPause, PropVolume, PropMute, PropSpeed,
     PropVideoParams, PropEofReached, PropTrackList, PropSubDelay, PropChapter, PropChapterList
 };
+
+// Stands for "property unavailable" when there is no node to parse.
+const mpv_node kNoNode{};
+
+// Reads a NODE property and hands it to `apply` (kNoNode if it is unavailable).
+template <typename Apply>
+void withNodeProperty(mpv_handle* mpv, const char* name, Apply apply) {
+    mpv_node node;
+    if (mpv_get_property(mpv, name, MPV_FORMAT_NODE, &node) >= 0) {
+        apply(node);
+        mpv_free_node_contents(&node);
+    } else {
+        apply(kNoNode);
+    }
+}
+
+// The node carried by a property-change event (no second, synchronous fetch).
+const mpv_node& eventNode(const mpv_event_property* prop) {
+    return prop->format == MPV_FORMAT_NODE ? *static_cast<const mpv_node*>(prop->data) : kNoNode;
+}
 } // namespace
 
 MpvController::MpvController(QObject* parent)
@@ -286,10 +306,10 @@ void MpvController::handlePropertyChange(uint64_t id, mpv_event_property* prop) 
         }
         break;
     case PropVideoParams:
-        updateVideoParams();
+        applyVideoParams(eventNode(prop));
         break;
     case PropTrackList:
-        updateTracks();
+        applyTracks(eventNode(prop));
         break;
     case PropSubDelay:
         if (isDouble) {
@@ -306,7 +326,7 @@ void MpvController::handlePropertyChange(uint64_t id, mpv_event_property* prop) 
         }
         break;
     case PropChapterList:
-        updateChapters();
+        applyChapters(eventNode(prop));
         break;
     case PropEofReached:
         if (isFlag) {
@@ -359,43 +379,39 @@ void MpvController::handleCommandReply(uint64_t id, int error) {
 
 void MpvController::updateVideoParams() {
     if (!m_mpv) return;
+    withNodeProperty(m_mpv, "video-params", [this](const mpv_node& node) { applyVideoParams(node); });
+}
 
-    mpv_node node;
-    if (mpv_get_property(m_mpv, "video-params", MPV_FORMAT_NODE, &node) >= 0) {
-        if (node.format == MPV_FORMAT_NODE_MAP) {
-            int w = 0, h = 0, dw = 0, dh = 0;
-            double aspect = 0.0;
+void MpvController::applyVideoParams(const mpv_node& node) {
+    if (node.format == MPV_FORMAT_NODE_MAP) {
+        int w = 0, h = 0, dw = 0, dh = 0;
+        double aspect = 0.0;
 
-            for (int i = 0; i < node.u.list->num; ++i) {
-                const char* key = node.u.list->keys[i];
-                const mpv_node& val = node.u.list->values[i];
-                if (std::strcmp(key, "w") == 0 && val.format == MPV_FORMAT_INT64) {
-                    w = static_cast<int>(val.u.int64);
-                } else if (std::strcmp(key, "h") == 0 && val.format == MPV_FORMAT_INT64) {
-                    h = static_cast<int>(val.u.int64);
-                } else if (std::strcmp(key, "dw") == 0 && val.format == MPV_FORMAT_INT64) {
-                    dw = static_cast<int>(val.u.int64);
-                } else if (std::strcmp(key, "dh") == 0 && val.format == MPV_FORMAT_INT64) {
-                    dh = static_cast<int>(val.u.int64);
-                } else if (std::strcmp(key, "aspect") == 0 && val.format == MPV_FORMAT_DOUBLE) {
-                    aspect = val.u.double_;
-                }
+        for (int i = 0; i < node.u.list->num; ++i) {
+            const char* key = node.u.list->keys[i];
+            const mpv_node& val = node.u.list->values[i];
+            if (std::strcmp(key, "w") == 0 && val.format == MPV_FORMAT_INT64) {
+                w = static_cast<int>(val.u.int64);
+            } else if (std::strcmp(key, "h") == 0 && val.format == MPV_FORMAT_INT64) {
+                h = static_cast<int>(val.u.int64);
+            } else if (std::strcmp(key, "dw") == 0 && val.format == MPV_FORMAT_INT64) {
+                dw = static_cast<int>(val.u.int64);
+            } else if (std::strcmp(key, "dh") == 0 && val.format == MPV_FORMAT_INT64) {
+                dh = static_cast<int>(val.u.int64);
+            } else if (std::strcmp(key, "aspect") == 0 && val.format == MPV_FORMAT_DOUBLE) {
+                aspect = val.u.double_;
             }
+        }
 
-            mpv_free_node_contents(&node);
-
-            if (w > 0 && h > 0) {
-                m_mediaInfo.width = w;
-                m_mediaInfo.height = h;
-                m_mediaInfo.displayWidth = (dw > 0) ? dw : w;
-                m_mediaInfo.displayHeight = (dh > 0) ? dh : h;
-                m_mediaInfo.aspectRatio = (aspect > 0.01) ? aspect : (static_cast<double>(m_mediaInfo.displayWidth) / m_mediaInfo.displayHeight);
-                m_mediaInfo.isAudioOnly = false;
-                emit videoParamsChanged(w, h, m_mediaInfo.displayWidth, m_mediaInfo.displayHeight, m_mediaInfo.aspectRatio);
-                return;
-            }
-        } else {
-            mpv_free_node_contents(&node);
+        if (w > 0 && h > 0) {
+            m_mediaInfo.width = w;
+            m_mediaInfo.height = h;
+            m_mediaInfo.displayWidth = (dw > 0) ? dw : w;
+            m_mediaInfo.displayHeight = (dh > 0) ? dh : h;
+            m_mediaInfo.aspectRatio = (aspect > 0.01) ? aspect : (static_cast<double>(m_mediaInfo.displayWidth) / m_mediaInfo.displayHeight);
+            m_mediaInfo.isAudioOnly = false;
+            emit videoParamsChanged(w, h, m_mediaInfo.displayWidth, m_mediaInfo.displayHeight, m_mediaInfo.aspectRatio);
+            return;
         }
     }
 
@@ -411,54 +427,52 @@ void MpvController::updateVideoParams() {
 
 void MpvController::updateTracks() {
     if (!m_mpv) return;
+    withNodeProperty(m_mpv, "track-list", [this](const mpv_node& node) { applyTracks(node); });
+}
 
-    mpv_node node;
-    if (mpv_get_property(m_mpv, "track-list", MPV_FORMAT_NODE, &node) >= 0) {
-        if (node.format == MPV_FORMAT_NODE_ARRAY) {
-            std::vector<TrackInfo> audio;
-            std::vector<TrackInfo> video;
-            std::vector<TrackInfo> sub;
+void MpvController::applyTracks(const mpv_node& node) {
+    if (node.format != MPV_FORMAT_NODE_ARRAY) return;
+    std::vector<TrackInfo> audio;
+    std::vector<TrackInfo> video;
+    std::vector<TrackInfo> sub;
 
-            for (int i = 0; i < node.u.list->num; ++i) {
-                const mpv_node& item = node.u.list->values[i];
-                if (item.format == MPV_FORMAT_NODE_MAP) {
-                    TrackInfo t;
-                    for (int k = 0; k < item.u.list->num; ++k) {
-                        const char* key = item.u.list->keys[k];
-                        const mpv_node& val = item.u.list->values[k];
-                        if (std::strcmp(key, "id") == 0 && val.format == MPV_FORMAT_INT64) {
-                            t.id = static_cast<int>(val.u.int64);
-                        } else if (std::strcmp(key, "type") == 0 && val.format == MPV_FORMAT_STRING) {
-                            t.type = QString::fromUtf8(val.u.string);
-                        } else if (std::strcmp(key, "title") == 0 && val.format == MPV_FORMAT_STRING) {
-                            t.title = QString::fromUtf8(val.u.string);
-                        } else if (std::strcmp(key, "lang") == 0 && val.format == MPV_FORMAT_STRING) {
-                            t.lang = QString::fromUtf8(val.u.string);
-                        } else if (std::strcmp(key, "codec") == 0 && val.format == MPV_FORMAT_STRING) {
-                            t.codec = QString::fromUtf8(val.u.string);
-                        } else if (std::strcmp(key, "selected") == 0 && val.format == MPV_FORMAT_FLAG) {
-                            t.selected = (val.u.flag != 0);
-                        }
-                    }
-
-                    if (t.type == QStringLiteral("audio")) {
-                        audio.push_back(t);
-                    } else if (t.type == QStringLiteral("video")) {
-                        video.push_back(t);
-                    } else if (t.type == QStringLiteral("sub")) {
-                        sub.push_back(t);
-                    }
+    for (int i = 0; i < node.u.list->num; ++i) {
+        const mpv_node& item = node.u.list->values[i];
+        if (item.format == MPV_FORMAT_NODE_MAP) {
+            TrackInfo t;
+            for (int k = 0; k < item.u.list->num; ++k) {
+                const char* key = item.u.list->keys[k];
+                const mpv_node& val = item.u.list->values[k];
+                if (std::strcmp(key, "id") == 0 && val.format == MPV_FORMAT_INT64) {
+                    t.id = static_cast<int>(val.u.int64);
+                } else if (std::strcmp(key, "type") == 0 && val.format == MPV_FORMAT_STRING) {
+                    t.type = QString::fromUtf8(val.u.string);
+                } else if (std::strcmp(key, "title") == 0 && val.format == MPV_FORMAT_STRING) {
+                    t.title = QString::fromUtf8(val.u.string);
+                } else if (std::strcmp(key, "lang") == 0 && val.format == MPV_FORMAT_STRING) {
+                    t.lang = QString::fromUtf8(val.u.string);
+                } else if (std::strcmp(key, "codec") == 0 && val.format == MPV_FORMAT_STRING) {
+                    t.codec = QString::fromUtf8(val.u.string);
+                } else if (std::strcmp(key, "selected") == 0 && val.format == MPV_FORMAT_FLAG) {
+                    t.selected = (val.u.flag != 0);
                 }
             }
 
-            m_mediaInfo.audioTracks = std::move(audio);
-            m_mediaInfo.videoTracks = std::move(video);
-            m_mediaInfo.subtitleTracks = std::move(sub);
-            m_staticStatsCached = false;
-            emit tracksChanged(m_mediaInfo.audioTracks, m_mediaInfo.videoTracks, m_mediaInfo.subtitleTracks);
+            if (t.type == QStringLiteral("audio")) {
+                audio.push_back(t);
+            } else if (t.type == QStringLiteral("video")) {
+                video.push_back(t);
+            } else if (t.type == QStringLiteral("sub")) {
+                sub.push_back(t);
+            }
         }
-        mpv_free_node_contents(&node);
     }
+
+    m_mediaInfo.audioTracks = std::move(audio);
+    m_mediaInfo.videoTracks = std::move(video);
+    m_mediaInfo.subtitleTracks = std::move(sub);
+    m_staticStatsCached = false;
+    emit tracksChanged(m_mediaInfo.audioTracks, m_mediaInfo.videoTracks, m_mediaInfo.subtitleTracks);
 }
 
 // Never blocks the GUI thread on mpv (a track or filter change can take a while).
@@ -673,35 +687,34 @@ QString MpvController::currentChapterTitle() const {
 
 void MpvController::updateChapters() {
     if (!m_mpv) return;
-    mpv_node node;
-    if (mpv_get_property(m_mpv, "chapter-list", MPV_FORMAT_NODE, &node) >= 0) {
-        if (node.format == MPV_FORMAT_NODE_ARRAY) {
-            std::vector<ChapterInfo> list;
-            for (int i = 0; i < node.u.list->num; ++i) {
-                const mpv_node& item = node.u.list->values[i];
-                if (item.format == MPV_FORMAT_NODE_MAP) {
-                    ChapterInfo ch;
-                    ch.id = i;
-                    for (int k = 0; k < item.u.list->num; ++k) {
-                        const char* key = item.u.list->keys[k];
-                        const mpv_node& val = item.u.list->values[k];
-                        if (std::strcmp(key, "title") == 0 && val.format == MPV_FORMAT_STRING) {
-                            ch.title = QString::fromUtf8(val.u.string);
-                        } else if (std::strcmp(key, "time") == 0 && val.format == MPV_FORMAT_DOUBLE) {
-                            ch.time = val.u.double_;
-                        }
-                    }
-                    if (ch.title.isEmpty()) {
-                        ch.title = QStringLiteral("Chapter %1").arg(i + 1);
-                    }
-                    list.push_back(ch);
+    withNodeProperty(m_mpv, "chapter-list", [this](const mpv_node& node) { applyChapters(node); });
+}
+
+void MpvController::applyChapters(const mpv_node& node) {
+    if (node.format != MPV_FORMAT_NODE_ARRAY) return;
+    std::vector<ChapterInfo> list;
+    for (int i = 0; i < node.u.list->num; ++i) {
+        const mpv_node& item = node.u.list->values[i];
+        if (item.format == MPV_FORMAT_NODE_MAP) {
+            ChapterInfo ch;
+            ch.id = i;
+            for (int k = 0; k < item.u.list->num; ++k) {
+                const char* key = item.u.list->keys[k];
+                const mpv_node& val = item.u.list->values[k];
+                if (std::strcmp(key, "title") == 0 && val.format == MPV_FORMAT_STRING) {
+                    ch.title = QString::fromUtf8(val.u.string);
+                } else if (std::strcmp(key, "time") == 0 && val.format == MPV_FORMAT_DOUBLE) {
+                    ch.time = val.u.double_;
                 }
             }
-            m_mediaInfo.chapters = list;
-            emit chaptersChanged(m_mediaInfo.chapters);
+            if (ch.title.isEmpty()) {
+                ch.title = QStringLiteral("Chapter %1").arg(i + 1);
+            }
+            list.push_back(ch);
         }
-        mpv_free_node_contents(&node);
     }
+    m_mediaInfo.chapters = list;
+    emit chaptersChanged(m_mediaInfo.chapters);
 }
 
 StreamStats MpvController::streamStats() const {

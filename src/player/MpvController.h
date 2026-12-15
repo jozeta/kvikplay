@@ -116,6 +116,9 @@ private:
     void updateVideoParams();
     void updateTracks();
     void updateChapters();
+    void applyVideoParams(const mpv_node& node);
+    void applyTracks(const mpv_node& node);
+    void applyChapters(const mpv_node& node);
     void setPropertyStringAsync(const char* name, const QByteArray& value);
 
     mpv_handle* m_mpv{nullptr};
