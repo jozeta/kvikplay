@@ -2,7 +2,7 @@
 
 > A fast, lightweight, frameless video and audio player for macOS and Windows.
 
-**Version 1.3.0** · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Download](https://github.com/jozeta/kvikplay/releases/latest)
+**Version 1.3.1** · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Download](https://github.com/jozeta/kvikplay/releases/latest)
 
 Kvikplay is for people who want a video to open instantly and then get out of the way. There is no
 title bar, toolbar or playlist: the video fills a rounded, borderless window that keeps the video's
@@ -47,6 +47,19 @@ decoding and HDR tone mapping. The interface is Qt 6.
 ---
 
 ## What's new
+
+### 1.3.1 (2026-12-15)
+
+- **Resume works again:** a file reopens at the saved position instead of 0:00.
+- **Smoother scrolling:** a trackpad swipe or smooth-scrolling mouse seeks once per gesture
+  step, not dozens of times; momentum is ignored.
+- Messages (errors, "Resumed at", chapters) show even while the controls are hidden.
+- The window keeps its size between files and in picture-in-picture, and quitting in
+  picture-in-picture no longer makes the next start tiny.
+- Windows: the corner buttons are clickable (they started a window resize).
+- **Safer updates:** stricter signature check, no risk of losing the app if the update can't
+  be installed, and no frozen window while it verifies.
+- Many smaller fixes; see the [changelog](CHANGELOG.md).
 
 ### 1.3.0 (2026-11-25)
 

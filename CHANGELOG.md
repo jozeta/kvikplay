@@ -4,6 +4,8 @@ All notable changes to Kvikplay. Newest first. Versions follow [semantic version
 
 ## Unreleased
 
+## 1.3.1 — 2026-12-15
+
 ### Fixed
 - **Resume:** opening a file jumps to the saved position again. Before, it started at 0:00
   (or was cut off at the previous file's length) while the message said "Resumed at…".
