@@ -80,6 +80,9 @@ public:
     void showOverlay();
     void hideOverlay();
 
+    // The timeline or the volume slider is being dragged: the controls must stay up.
+    bool isInteracting() const;
+
 signals:
     void playPauseClicked();
     void seekBackwardClicked();
@@ -94,6 +97,7 @@ signals:
     void thumbnailRequested(double seconds);
 
 protected:
+    bool event(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -140,6 +144,7 @@ private:
     std::vector<ChapterInfo> m_chapters;
     double m_position{0.0};
     double m_duration{0.0};
+    double m_hoverSeconds{-1.0}; // time of the latest thumbnail request
     int m_lastReportedSec{-1};
     bool m_isPlaying{false};
     bool m_showTotalTime{false}; // right-hand time: remaining (default) or total

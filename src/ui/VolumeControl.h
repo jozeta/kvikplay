@@ -20,6 +20,9 @@ public:
     void setMuted(bool muted);
     bool isMuted() const { return m_isMuted; }
 
+    // The volume slider is being dragged.
+    bool isSliderDown() const { return m_slider->isSliderDown(); }
+
 signals:
     void volumeChanged(int percent);
     void muteToggled();

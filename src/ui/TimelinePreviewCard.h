@@ -18,6 +18,7 @@ public:
     void setTime(double seconds, const QString& chapter = QString());
     void setThumbnail(const QImage& img);
     void clearThumbnail();
+    bool hasThumbnail() const { return !m_frame.isNull(); }
     void updatePosition(int overlayX, int timelineTopY, int parentWidth);
 
 protected:

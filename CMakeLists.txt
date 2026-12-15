@@ -360,6 +360,23 @@ target_include_directories(test_overlay_render PRIVATE src)
 target_link_libraries(test_overlay_render PRIVATE Qt6::Widgets Qt6::Svg)
 add_test(NAME test_overlay_render COMMAND test_overlay_render)
 
+add_executable(test_overlay_behaviour
+    tests/TestOverlayBehaviour.cpp
+    src/ui/PlaybackOverlay.h
+    src/ui/PlaybackOverlay.cpp
+    src/ui/VolumeControl.h
+    src/ui/VolumeControl.cpp
+    src/ui/OsdNotification.h
+    src/ui/OsdNotification.cpp
+    src/ui/TimelinePreviewCard.h
+    src/ui/TimelinePreviewCard.cpp
+    src/ui/TimeFormat.h
+    resources/resources.qrc
+)
+target_include_directories(test_overlay_behaviour PRIVATE src)
+target_link_libraries(test_overlay_behaviour PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME test_overlay_behaviour COMMAND test_overlay_behaviour)
+
 add_executable(test_diagnostics_log tests/TestDiagnosticsLog.cpp src/app/DiagnosticsLog.h src/app/DiagnosticsLog.cpp)
 target_include_directories(test_diagnostics_log PRIVATE src)
 target_link_libraries(test_diagnostics_log PRIVATE Qt6::Core)
