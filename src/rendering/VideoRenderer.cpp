@@ -120,8 +120,10 @@ void VideoRenderer::paintGL() {
     if (m_hasVideo && m_mpv_gl) {
         GLint fboId = defaultFramebufferObject();
         qreal dpr = devicePixelRatio();
-        int w = static_cast<int>(width() * dpr);
-        int h = static_cast<int>(height() * dpr);
+        // Rounded like QOpenGLWidget sizes its FBO (size() * dpr), so a fractional scale
+        // (e.g. 1.25 or 1.5 on Windows) does not leave a 1 px edge unrendered.
+        int w = qRound(width() * dpr);
+        int h = qRound(height() * dpr);
 
         mpv_opengl_fbo fbo{
             .fbo = fboId,
