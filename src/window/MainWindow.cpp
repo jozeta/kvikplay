@@ -444,14 +444,9 @@ void MainWindow::onVideoParamsChanged(int width, int height, int displayWidth, i
     }
 
     if (action == VideoParamsAction::ResizeWindow) {
-        QScreen* scr = screen();
-        if (!scr) scr = QGuiApplication::screenAt(geometry().center());
-        if (!scr) scr = QGuiApplication::primaryScreen();
-        QSize maxBounds = scr ? scr->availableGeometry().size() : QSize(1920, 1080);
-
-        QSize newSize = m_aspectManager.calculateInitialWindowSize(displayWidth, displayHeight, maxBounds);
-        fitAndPositionWindow(newSize, geometry().center());
+        fitWindowToVideo(next);
     }
+    // UpdateAspect (fullscreen/PiP): the normal window is refitted when they end.
 
     updateRendererGeometry();
 }
@@ -617,20 +612,54 @@ void MainWindow::onChapterChanged(int index, const QString& title) {
         .arg(title));
 }
 
+void MainWindow::fitWindowToVideo(const VideoSize& video) {
+    QScreen* scr = screen();
+    if (!scr) scr = QGuiApplication::screenAt(geometry().center());
+    if (!scr) scr = QGuiApplication::primaryScreen();
+    QSize maxBounds = scr ? scr->availableGeometry().size() : QSize(1920, 1080);
+
+    QSize newSize = m_aspectManager.calculateInitialWindowSize(video.displayWidth, video.displayHeight, maxBounds);
+    fitAndPositionWindow(newSize, geometry().center());
+    m_fittedVideoSize = video;
+}
+
+void MainWindow::refitAfterLeavingFullscreenOrPiP() {
+    // A file opened in fullscreen/PiP only changed the aspect lock; give the normal window
+    // that video's shape too, or it keeps the old one under the new lock.
+    if (needsRefitAfterLeaving(m_fittedVideoSize, m_lastVideoSize)) {
+        fitWindowToVideo(*m_lastVideoSize);
+    }
+}
+
+void MainWindow::applyPiPGeometry() {
+    double dar = m_aspectManager.aspectRatio();
+    int pipW = 380;
+    int pipH = static_cast<int>(std::round(pipW / dar));
+
+    QScreen* scr = screen();
+    if (!scr) scr = QGuiApplication::primaryScreen();
+    QRect scrRect = scr ? scr->availableGeometry() : QRect(0, 0, 1920, 1080);
+
+    setGeometry(scrRect.right() - pipW - 20, scrRect.bottom() - pipH - 20, pipW, pipH);
+}
+
 void MainWindow::togglePictureInPicture() {
     if (m_isPiP) {
         m_isPiP = false;
+        QObject::disconnect(m_pipAfterFullscreen);
         if (m_prePiPGeometry.isValid()) {
             setGeometry(m_prePiPGeometry);
         }
         applyAlwaysOnTop(m_prePiPAlwaysOnTop);
+        refitAfterLeavingFullscreenOrPiP();
         m_overlay->showOsd(QStringLiteral("Exit Picture-in-Picture"));
     } else {
-        if (m_isFullscreen) {
+        const bool wasFullscreen = m_isFullscreen;
+        if (wasFullscreen) {
             // Leave fullscreen first, so PiP returns to the normal window, not to a
             // fullscreen-sized one that still believes it is fullscreen.
             const QRect normal = m_normalGeometry;
-            toggleFullscreen();
+            exitFullscreen(false);
             m_prePiPGeometry = normal.isValid() ? normal : geometry();
         } else {
             m_prePiPGeometry = geometry();
@@ -638,19 +667,20 @@ void MainWindow::togglePictureInPicture() {
         m_prePiPAlwaysOnTop = m_isAlwaysOnTop;
         m_isPiP = true;
 
-        double dar = m_aspectManager.aspectRatio();
-        int pipW = 380;
-        int pipH = static_cast<int>(std::round(pipW / dar));
-
-        QScreen* scr = screen();
-        if (!scr) scr = QGuiApplication::primaryScreen();
-        QRect scrRect = scr ? scr->availableGeometry() : QRect(0, 0, 1920, 1080);
-
-        int targetX = scrRect.right() - pipW - 20;
-        int targetY = scrRect.bottom() - pipH - 20;
-
-        setGeometry(targetX, targetY, pipW, pipH);
+        applyPiPGeometry();
         applyAlwaysOnTop(true);
+        if (wasFullscreen && windowHandle()) {
+            // Leaving native fullscreen can finish after this (macOS animates it) and put
+            // the normal geometry back: apply the PiP geometry again once it has ended.
+            QObject::disconnect(m_pipAfterFullscreen);
+            m_pipAfterFullscreen = connect(windowHandle(), &QWindow::windowStateChanged, this,
+                [this](Qt::WindowState state) {
+                    if (state == Qt::WindowFullScreen) return;
+                    QObject::disconnect(m_pipAfterFullscreen);
+                    if (m_isPiP) applyPiPGeometry();
+                });
+            QTimer::singleShot(2000, this, [this]() { QObject::disconnect(m_pipAfterFullscreen); });
+        }
         m_overlay->showOsd(QStringLiteral("Picture-in-Picture"));
     }
 }
@@ -690,19 +720,29 @@ void MainWindow::applyAlwaysOnTop(bool top) {
     }
 }
 
+void MainWindow::exitFullscreen(bool refit) {
+    // Restore windowed mode size and position
+    m_isFullscreen = false;
+    m_overlay->setFullscreen(false);
+    showNormal();
+    if (m_normalGeometry.isValid()) {
+        setGeometry(m_normalGeometry);
+    }
+    if (m_platform) {
+        m_platform->setWindowRounded(this, true);
+    }
+    setCursor(Qt::ArrowCursor);
+    if (refit) {
+        refitAfterLeavingFullscreenOrPiP();
+    }
+    m_osdTimer->start(5000);
+    updateRendererGeometry();
+}
+
 void MainWindow::toggleFullscreen() {
     if (m_isFullscreen) {
-        // Exit fullscreen -> restore windowed mode size and position
-        m_isFullscreen = false;
-        m_overlay->setFullscreen(false);
-        showNormal();
-        if (m_normalGeometry.isValid()) {
-            setGeometry(m_normalGeometry);
-        }
-        if (m_platform) {
-            m_platform->setWindowRounded(this, true);
-        }
-        setCursor(Qt::ArrowCursor);
+        exitFullscreen(true);
+        return;
     } else {
         // Enter fullscreen -> remember windowed size & position
         m_normalGeometry = geometry();

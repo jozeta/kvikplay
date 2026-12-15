@@ -105,6 +105,10 @@ private:
     // Applies always-on-top without saving it (PiP turns it on only for a while).
     void applyAlwaysOnTop(bool top);
     void updateRendererGeometry();
+    void fitWindowToVideo(const VideoSize& video);
+    void refitAfterLeavingFullscreenOrPiP();
+    void exitFullscreen(bool refit);
+    void applyPiPGeometry();
     void fitAndPositionWindow(const QSize& targetSize, const QPoint& preferredCenter);
     void launchNewWindow(const QString& filePath);
     void beginSpeedBoost();
@@ -145,7 +149,9 @@ private:
     WheelAccumulator m_wheelX{40};  // trackpad swipe left/right
     WheelAccumulator m_wheelY{120}; // wheel notch / vertical swipe
     ClickActivation m_activation;
-    std::optional<VideoSize> m_lastVideoSize; // last real video size from mpv
+    std::optional<VideoSize> m_lastVideoSize;   // last real video size from mpv
+    std::optional<VideoSize> m_fittedVideoSize; // the video the normal window was sized for
+    QMetaObject::Connection m_pipAfterFullscreen; // re-applies PiP once fullscreen has ended
     bool m_wasActiveOnRightPress{false};
     bool m_rightClickMenuShown{false};
     bool m_draggingWindow{false};

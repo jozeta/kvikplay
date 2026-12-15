@@ -10,6 +10,12 @@ int WheelAccumulator::add(int delta, Qt::ScrollPhase phase) {
     if (phase == Qt::ScrollMomentum) {
         return 0;
     }
+    if (phase == Qt::NoScrollPhase && m_rested && delta != 0) {
+        m_rested = false;
+        m_sum = 0;
+        return delta > 0 ? 1 : -1;
+    }
+    m_rested = false;
     m_sum += delta;
     if (std::abs(m_sum) < m_threshold) {
         return 0;
@@ -81,6 +87,11 @@ VideoParamsAction videoParamsAction(const std::optional<VideoSize>& previous, co
     return VideoParamsAction::ResizeWindow;
 }
 
+bool needsRefitAfterLeaving(const std::optional<VideoSize>& fitted, const std::optional<VideoSize>& current) {
+    if (!current || current->displayWidth <= 0 || current->displayHeight <= 0) return false;
+    return !fitted || *fitted != *current;
+}
+
 namespace {
 // The activation itself and the click that caused it arrive within this window.
 constexpr qint64 kActivationMs = 350;
@@ -102,7 +113,9 @@ bool ClickActivation::justActivated(qint64 nowMs) const {
 }
 
 bool isPlayerKeyModifierFree(Qt::KeyboardModifiers modifiers) {
-    return !(modifiers & (Qt::ControlModifier | Qt::MetaModifier));
+    const bool command = modifiers & (Qt::ControlModifier | Qt::MetaModifier);
+    const bool altGr = (modifiers & Qt::ControlModifier) && (modifiers & Qt::AltModifier);
+    return !command || altGr;
 }
 
 bool shouldPersistGeometry(bool fullscreen, bool pictureInPicture) {

@@ -28,6 +28,22 @@ static void testWheel() {
     CHECK(h.add(20, Qt::ScrollUpdate) == 1);
     CHECK(h.pending() == 0);
     CHECK(h.add(-60, Qt::ScrollMomentum) == 0);
+
+    // A slow notch of a mouse that reports less than 120 per notch (macOS acceleration,
+    // high-resolution wheels) still steps: a wheel event after a pause steps at once.
+    WheelAccumulator slow(120);
+    CHECK(slow.add(15, Qt::NoScrollPhase) == 1);
+    slow.reset(); // the pause between notches
+    CHECK(slow.add(-20, Qt::NoScrollPhase) == -1);
+    // ...but a fast run of small wheel events steps once per 120, not once per event.
+    slow.reset();
+    steps = 0;
+    for (int i = 0; i < 16; ++i) steps += std::abs(slow.add(15, Qt::NoScrollPhase));
+    CHECK(steps == 2); // the first event, then 8 x 15 = 120 more (15 events in all)
+    // A trackpad touch after a pause does not step on its own.
+    WheelAccumulator pad(120);
+    CHECK(pad.add(15, Qt::ScrollBegin) == 0);
+    CHECK(pad.add(15, Qt::ScrollUpdate) == 0);
 }
 
 static void testResizeZones() {
@@ -91,6 +107,14 @@ static void testVideoParams() {
     CHECK(videoParamsAction(hd, hd, false, false) == VideoParamsAction::Ignore);
     CHECK(videoParamsAction(hd, sd, false, true) == VideoParamsAction::UpdateAspect);  // PiP
     CHECK(videoParamsAction(hd, sd, true, false) == VideoParamsAction::UpdateAspect);  // fullscreen
+
+    // A new video while in fullscreen/PiP only changes the aspect; leaving must refit the
+    // normal window to it, or the window keeps the old shape under the new aspect lock.
+    CHECK(needsRefitAfterLeaving(hd, sd));
+    CHECK(needsRefitAfterLeaving(std::nullopt, sd));
+    CHECK(!needsRefitAfterLeaving(sd, sd));
+    CHECK(!needsRefitAfterLeaving(hd, std::nullopt));
+    CHECK(!needsRefitAfterLeaving(hd, none));
 }
 
 static void testClickActivation() {
@@ -123,6 +147,9 @@ static void testModifiers() {
     CHECK(!isPlayerKeyModifierFree(Qt::ControlModifier)); // Cmd on macOS
     CHECK(!isPlayerKeyModifierFree(Qt::MetaModifier));    // Control on macOS
     CHECK(!isPlayerKeyModifierFree(Qt::ControlModifier | Qt::ShiftModifier));
+    // AltGr on Windows arrives as Ctrl+Alt: [ and ] on Nordic/German layouts are typed so.
+    CHECK(isPlayerKeyModifierFree(Qt::ControlModifier | Qt::AltModifier));
+    CHECK(isPlayerKeyModifierFree(Qt::AltModifier));
 }
 
 static void testPersistence() {

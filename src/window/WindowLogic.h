@@ -17,19 +17,21 @@ namespace kvikplay {
 // Sums scroll deltas until they reach a threshold, then reports one step (+1 or -1)
 // and starts over. Trackpads and smooth-scrolling mice send many small events per
 // gesture; a classic wheel sends 120 per notch. Momentum (the glide after the fingers
-// lift) is ignored.
+// lift) is ignored. A wheel event (no scroll phase) after a pause (reset()) steps at
+// once, so a slow notch that reports less than 120 still does something.
 class WheelAccumulator {
 public:
     explicit WheelAccumulator(int threshold) : m_threshold(threshold) {}
 
     // Returns +1, -1 or 0 (nothing to do yet).
     int add(int delta, Qt::ScrollPhase phase);
-    void reset() { m_sum = 0; }
+    void reset() { m_sum = 0; m_rested = true; }
     int pending() const { return m_sum; }
 
 private:
     int m_threshold;
     int m_sum{0};
+    bool m_rested{true};
 };
 
 // Where a point on the frameless window resizes it from.
@@ -57,6 +59,10 @@ enum class VideoParamsAction { Ignore, UpdateAspect, ResizeWindow };
 VideoParamsAction videoParamsAction(const std::optional<VideoSize>& previous, const VideoSize& next,
                                     bool fullscreen, bool pictureInPicture);
 
+// After leaving fullscreen or PiP: true if the video now playing differs from the one the
+// normal window was last fitted to (it changed while only the aspect could follow).
+bool needsRefitAfterLeaving(const std::optional<VideoSize>& fitted, const std::optional<VideoSize>& current);
+
 // Tells a right-click that focused the window apart from one on a window that already
 // had focus: only the latter plays/pauses.
 class ClickActivation {
@@ -72,7 +78,8 @@ private:
 };
 
 // Player shortcuts are single keys (Shift allowed); with Cmd/Ctrl (or the macOS Control
-// key) held they belong to the system, e.g. Cmd+C, Cmd+M.
+// key) held they belong to the system, e.g. Cmd+C, Cmd+M. Ctrl+Alt is AltGr on Windows,
+// which types [ and ] on many layouts, so it stays a player key.
 bool isPlayerKeyModifierFree(Qt::KeyboardModifiers modifiers);
 
 // Window geometry is remembered only for the normal window, not fullscreen or PiP.
