@@ -89,6 +89,36 @@ int main(int argc, char* argv[]) {
         QObject::disconnect(c);
     }
 
+    // Media inspector: the decoder in use (hwdec-current) is only known once frames are
+    // decoded; a value read earlier (e.g. right at mediaLoaded) must not stick.
+    std::cout << "[TestPlayback] Testing hardware decoder in stream stats..." << std::endl;
+    {
+        MediaPlayer hwPlayer;
+        CHECK(hwPlayer.initialize(MediaPlayer::VideoOutput::Headless));
+        // Copy-back decoding works without a video output, so hwdec is in use if the machine has it.
+        mpv_set_property_string(hwPlayer.controller()->handle(), "hwdec", "auto-copy");
+        QString early;
+        auto c = QObject::connect(&hwPlayer, &MediaPlayer::mediaLoaded, [&](const MediaInfo&) {
+            early = hwPlayer.streamStats().hwdec;
+        });
+        hwPlayer.openMedia(findTestMedia(QStringLiteral("test_media/test_16_9.mp4")));
+        CHECK(waitFor(app, [&] { return !early.isEmpty() && hwPlayer.position() > 0.5; }));
+        QObject::disconnect(c);
+        char* hw = mpv_get_property_string(hwPlayer.controller()->handle(), "hwdec-current");
+        QString current = hw ? QString::fromUtf8(hw) : QString();
+        if (hw) mpv_free(hw);
+        if (current.isEmpty() || current == QStringLiteral("no")) current = QStringLiteral("Software");
+        const QString shown = hwPlayer.streamStats().hwdec;
+        std::cout << "  at mediaLoaded: " << early.toStdString() << ", now: " << shown.toStdString()
+                  << ", mpv: " << current.toStdString() << std::endl;
+        CHECK(shown == current);
+        // The decoder can change while playing (here: forced to software; in real use a
+        // hardware decoder that fails on the first frames). The inspector must follow.
+        hwPlayer.streamStats();
+        mpv_set_property_string(hwPlayer.controller()->handle(), "hwdec", "no");
+        CHECK(waitFor(app, [&] { return hwPlayer.streamStats().hwdec == QStringLiteral("Software"); }, 2000));
+    }
+
     // No window in this test: decode without a video output.
     MediaPlayer player;
     bool initOk = player.initialize(MediaPlayer::VideoOutput::Headless);

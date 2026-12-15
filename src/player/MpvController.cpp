@@ -720,12 +720,6 @@ StreamStats MpvController::streamStats() const {
         char* vcodec = mpv_get_property_string(m_mpv, "video-codec");
         if (vcodec) { m_cachedStats.videoCodec = QString::fromUtf8(vcodec); mpv_free(vcodec); }
 
-        char* hw = mpv_get_property_string(m_mpv, "hwdec-current");
-        if (hw) { m_cachedStats.hwdec = QString::fromUtf8(hw); mpv_free(hw); }
-        if (m_cachedStats.hwdec.isEmpty() || m_cachedStats.hwdec == "no") {
-            m_cachedStats.hwdec = QStringLiteral("Software");
-        }
-
         char* acodec = mpv_get_property_string(m_mpv, "audio-codec-name");
         if (acodec) { m_cachedStats.audioCodec = QString::fromUtf8(acodec); mpv_free(acodec); }
 
@@ -744,7 +738,14 @@ StreamStats MpvController::streamStats() const {
 
     stats.fileFormat = m_cachedStats.fileFormat;
     stats.videoCodec = m_cachedStats.videoCodec;
-    stats.hwdec = m_cachedStats.hwdec;
+    // Not cached: the decoder is only settled once frames are decoded (and can fall back).
+    if (char* hw = mpv_get_property_string(m_mpv, "hwdec-current")) {
+        stats.hwdec = QString::fromUtf8(hw);
+        mpv_free(hw);
+    }
+    if (stats.hwdec.isEmpty() || stats.hwdec == QStringLiteral("no")) {
+        stats.hwdec = QStringLiteral("Software");
+    }
     stats.audioCodec = m_cachedStats.audioCodec;
     stats.audioChannels = m_cachedStats.audioChannels;
     stats.audioSampleRate = m_cachedStats.audioSampleRate;
