@@ -58,13 +58,14 @@ int main(int argc, char* argv[]) {
     }
 
     // Opened only now: --version and a launch that hands its file over must not wipe the
-    // running instance's log, and a second window appends to the shared file.
+    // running instance's log, and a second window appends to the shared file. On macOS a
+    // second window is a separate process started with --cascade ("Open in New Window").
     kvikplay::DiagnosticsLog::open(kvikplay::SettingsManager::instance().logFilePath(), 1024 * 1024,
-        anotherInstance ? kvikplay::DiagnosticsLog::OpenMode::Append : kvikplay::DiagnosticsLog::OpenMode::Truncate);
+        cascade ? kvikplay::DiagnosticsLog::OpenMode::Append : kvikplay::DiagnosticsLog::OpenMode::Truncate);
     kvikplay::DiagnosticsLog::write("app", QStringLiteral("Kvikplay %1 on %2 (%3), Qt %4%5")
         .arg(QStringLiteral(KVIKPLAY_VERSION), QSysInfo::prettyProductName(),
              QSysInfo::currentCpuArchitecture(), QString::fromLatin1(qVersion()),
-             anotherInstance ? QStringLiteral(", second instance") : QString()));
+             cascade ? QStringLiteral(", second window") : QString()));
 
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/app_icon.svg")));
 

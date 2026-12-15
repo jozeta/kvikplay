@@ -44,8 +44,10 @@ void open(const QString& filePath, qint64 maxBytes, OpenMode mode) {
         g_full = false;
         g_maxBytes = maxBytes;
         g_clock.start();
-        const QIODevice::OpenMode how = mode == OpenMode::Append ? QIODevice::Append : QIODevice::Truncate;
-        if (!g_file.open(QIODevice::WriteOnly | how | QIODevice::Text)) return;
+        // Always opened for appending: another Kvikplay window may write the same file, and
+        // every write must land at the file's current end, not at this process's offset.
+        if (!g_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) return;
+        if (mode == OpenMode::Truncate) g_file.resize(0);
     }
     if (!g_previousHandler) {
         g_previousHandler = qInstallMessageHandler(qtMessageHandler);
