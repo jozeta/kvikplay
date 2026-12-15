@@ -207,7 +207,8 @@ MainWindow::MainWindow(QWidget* parent)
     m_scrollResetTimer->setSingleShot(true);
     m_scrollResetTimer->setInterval(250);
     connect(m_scrollResetTimer, &QTimer::timeout, this, [this]() {
-        m_accumulatedScrollX = 0;
+        m_wheelX.reset();
+        m_wheelY.reset();
     });
 
     // Inspector refresh timer (500ms)
@@ -251,17 +252,15 @@ bool MainWindow::initialize(bool cascade) {
 
     m_aspectManager.setAspectRatio(static_cast<double>(savedSize.width()) / savedSize.height());
 
-    // Ensure initial window geometry is strictly within available monitor space
-    QPoint initialCenter;
-    if (savedPos.x() >= 0 && savedPos.y() >= 0) {
-        initialCenter = QPoint(savedPos.x() + savedSize.width() / 2, savedPos.y() + savedSize.height() / 2);
-    } else {
-        if (QScreen* screen = QGuiApplication::primaryScreen()) {
-            initialCenter = screen->availableGeometry().center();
-        } else {
-            initialCenter = QPoint(960, 540);
-        }
+    // The saved place if it is still on a connected screen (a monitor left of or above
+    // the main one has negative coordinates), else the middle of the main screen.
+    QList<QRect> screens;
+    for (QScreen* s : QGuiApplication::screens()) {
+        screens << s->availableGeometry();
     }
+    QScreen* primary = QGuiApplication::primaryScreen();
+    const QRect primaryRect = primary ? primary->availableGeometry() : QRect(0, 0, 1920, 1080);
+    QPoint initialCenter = initialWindowCenter(savedPos, savedSize, screens, primaryRect);
     if (cascade) {
         // An extra player window: offset it so it doesn't hide the first one.
         initialCenter += QPoint(40, 40);
@@ -280,10 +279,7 @@ bool MainWindow::initialize(bool cascade) {
         m_platform->setWindowRounded(this, true);
         m_platform->setWindowAspectRatio(this, m_aspectManager.aspectRatio(), savedSize.width(), savedSize.height());
         m_platform->installActivationObserver(this, [this](bool activatedByMouse) {
-            m_lastActivationTime = QDateTime::currentMSecsSinceEpoch();
-            if (activatedByMouse) {
-                m_activatedByMouseClick = true;
-            }
+            m_activation.activated(QDateTime::currentMSecsSinceEpoch(), activatedByMouse);
         });
         m_platform->installHoverObserver(this, [this]() {
             // Hover while the app is in the background: same as a mouse move.
@@ -427,6 +423,19 @@ void MainWindow::onVideoParamsChanged(int width, int height, int displayWidth, i
     Q_UNUSED(width);
     Q_UNUSED(height);
 
+    const VideoSize next{displayWidth, displayHeight, dar};
+    const VideoParamsAction action = videoParamsAction(m_lastVideoSize, next, m_isFullscreen, m_isPiP);
+    if (displayWidth > 0 && displayHeight > 0) {
+        // Video can start after FILE_LOADED (e.g. a stream that finds its video late).
+        m_renderer->setHasVideo(true);
+    }
+    if (action == VideoParamsAction::Ignore) {
+        // mpv drops video-params (0 x 0) while unloading a file, and repeats unchanged
+        // ones: neither may move or resize the window.
+        return;
+    }
+    m_lastVideoSize = next;
+
     double ratio = (dar > 0.05) ? dar : 16.0 / 9.0;
     m_aspectManager.setAspectRatio(ratio);
 
@@ -434,7 +443,7 @@ void MainWindow::onVideoParamsChanged(int width, int height, int displayWidth, i
         m_platform->setWindowAspectRatio(this, ratio, displayWidth, displayHeight);
     }
 
-    if (!m_isFullscreen) {
+    if (action == VideoParamsAction::ResizeWindow) {
         QScreen* scr = screen();
         if (!scr) scr = QGuiApplication::screenAt(geometry().center());
         if (!scr) scr = QGuiApplication::primaryScreen();
@@ -614,10 +623,18 @@ void MainWindow::togglePictureInPicture() {
         if (m_prePiPGeometry.isValid()) {
             setGeometry(m_prePiPGeometry);
         }
-        setAlwaysOnTop(m_prePiPAlwaysOnTop);
+        applyAlwaysOnTop(m_prePiPAlwaysOnTop);
         m_overlay->showOsd(QStringLiteral("Exit Picture-in-Picture"));
     } else {
-        m_prePiPGeometry = geometry();
+        if (m_isFullscreen) {
+            // Leave fullscreen first, so PiP returns to the normal window, not to a
+            // fullscreen-sized one that still believes it is fullscreen.
+            const QRect normal = m_normalGeometry;
+            toggleFullscreen();
+            m_prePiPGeometry = normal.isValid() ? normal : geometry();
+        } else {
+            m_prePiPGeometry = geometry();
+        }
         m_prePiPAlwaysOnTop = m_isAlwaysOnTop;
         m_isPiP = true;
 
@@ -633,7 +650,7 @@ void MainWindow::togglePictureInPicture() {
         int targetY = scrRect.bottom() - pipH - 20;
 
         setGeometry(targetX, targetY, pipW, pipH);
-        setAlwaysOnTop(true);
+        applyAlwaysOnTop(true);
         m_overlay->showOsd(QStringLiteral("Picture-in-Picture"));
     }
 }
@@ -657,8 +674,12 @@ void MainWindow::showHelpDialog() {
 }
 
 void MainWindow::setAlwaysOnTop(bool top) {
-    m_isAlwaysOnTop = top;
     SettingsManager::instance().setAlwaysOnTop(top);
+    applyAlwaysOnTop(top);
+}
+
+void MainWindow::applyAlwaysOnTop(bool top) {
+    m_isAlwaysOnTop = top;
 
     // Changed on the existing native window: QWidget::setWindowFlags() would destroy
     // and recreate it, losing the rounded corners, aspect lock and focus tracking.
@@ -860,6 +881,12 @@ void MainWindow::showContextMenu(const QPoint& globalPos) {
 }
 
 void MainWindow::onOsdInactivityTimeout() {
+    if (m_overlay->isInteracting()) {
+        // Dragging the timeline or the volume: those moves go to the slider, not to
+        // this window, so nothing else restarts the timer.
+        m_osdTimer->start(5000);
+        return;
+    }
     m_overlay->hideOverlay();
     if (m_isFullscreen) {
         setCursor(Qt::BlankCursor);
@@ -902,6 +929,8 @@ void MainWindow::resizeEvent(QResizeEvent* /*event*/) {
     updateRendererGeometry();
     if (!m_isFullscreen) {
         m_normalGeometry = geometry();
+    }
+    if (shouldPersistGeometry(m_isFullscreen, m_isPiP)) {
         SettingsManager::instance().setWindowSize(size());
         SettingsManager::instance().setWindowPosition(pos());
     }
@@ -910,6 +939,8 @@ void MainWindow::resizeEvent(QResizeEvent* /*event*/) {
 void MainWindow::moveEvent(QMoveEvent* /*event*/) {
     if (!m_isFullscreen) {
         m_normalGeometry = geometry();
+    }
+    if (shouldPersistGeometry(m_isFullscreen, m_isPiP)) {
         SettingsManager::instance().setWindowPosition(pos());
     }
 }
@@ -917,10 +948,8 @@ void MainWindow::moveEvent(QMoveEvent* /*event*/) {
 void MainWindow::changeEvent(QEvent* event) {
     if (event->type() == QEvent::ActivationChange) {
         if (isActiveWindow()) {
-            m_lastActivationTime = QDateTime::currentMSecsSinceEpoch();
-            if (QApplication::mouseButtons() != Qt::NoButton) {
-                m_activatedByMouseClick = true;
-            }
+            m_activation.activated(QDateTime::currentMSecsSinceEpoch(),
+                                   QApplication::mouseButtons() != Qt::NoButton);
         } else {
             // C held while switching apps: its key release goes elsewhere.
             endSpeedBoost();
@@ -941,7 +970,14 @@ void MainWindow::closeEvent(QCloseEvent* event) {
             SettingsManager::instance().setResumePosition(m_currentFilePath, curPos);
         }
     }
-    if (!m_isFullscreen) {
+    if (m_isPiP) {
+        // Quitting in PiP: next start opens the window as it was before PiP. (PiP's
+        // always-on-top was never saved, see applyAlwaysOnTop.)
+        if (m_prePiPGeometry.isValid()) {
+            SettingsManager::instance().setWindowSize(m_prePiPGeometry.size());
+            SettingsManager::instance().setWindowPosition(m_prePiPGeometry.topLeft());
+        }
+    } else if (!m_isFullscreen) {
         SettingsManager::instance().setWindowSize(size());
         SettingsManager::instance().setWindowPosition(pos());
     }
@@ -955,28 +991,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 
 Qt::Edges MainWindow::hitTestEdges(const QPoint& pos) const {
     if (m_isFullscreen) return Qt::Edges();
-
-    int x = pos.x();
-    int y = pos.y();
-    int w = width();
-    int h = height();
-    int m = m_borderMargin;   // 16px border
-    int c = m_cornerMargin;   // 32px generous corner
-
-    // 1. Check 4 corners first with generous 32px hit zones
-    if (x <= c && y <= c) return Qt::TopEdge | Qt::LeftEdge;
-    if (x >= w - c && y <= c) return Qt::TopEdge | Qt::RightEdge;
-    if (x <= c && y >= h - c) return Qt::BottomEdge | Qt::LeftEdge;
-    if (x >= w - c && y >= h - c) return Qt::BottomEdge | Qt::RightEdge;
-
-    // 2. Check 4 edges with 16px hit zones
-    Qt::Edges edges;
-    if (x <= m) edges |= Qt::LeftEdge;
-    if (x >= w - m) edges |= Qt::RightEdge;
-    if (y <= m) edges |= Qt::TopEdge;
-    if (y >= h - m) edges |= Qt::BottomEdge;
-
-    return edges;
+    // 32 px corners, 16 px edges; never over one of the overlay's controls.
+    return edgesForZone(resizeZoneAt(pos, size(), m_borderMargin, m_cornerMargin,
+                                     isInteractiveWidget(childAt(pos), this)));
 }
 
 void MainWindow::updateCursorForEdges(Qt::Edges edges) {
@@ -997,7 +1014,7 @@ void MainWindow::mousePressEvent(QMouseEvent* event) {
     if (event->button() == Qt::RightButton) {
         // Record focus state at the exact moment of right click / two-finger click
         qint64 now = QDateTime::currentMSecsSinceEpoch();
-        bool wasJustActivated = (now - m_lastActivationTime < 350) || m_activatedByMouseClick;
+        bool wasJustActivated = m_activation.justActivated(now);
         m_wasActiveOnRightPress = isActiveWindow() && !wasJustActivated;
 
         // If not in focus, bring window to front and don't trigger action
@@ -1080,8 +1097,8 @@ void MainWindow::mouseReleaseEvent(QMouseEvent* event) {
         m_rightClickHoldTimer->stop();
 
         qint64 now = QDateTime::currentMSecsSinceEpoch();
-        bool wasJustActivated = (now - m_lastActivationTime < 350) || m_activatedByMouseClick;
-        m_activatedByMouseClick = false;
+        bool wasJustActivated = m_activation.justActivated(now);
+        m_activation.mouseClickFinished();
 
         // If right-click / two-finger click was released before 0.5s (timer was still running),
         // the menu was not shown, window was already focused, and mouse didn't drag:
@@ -1098,6 +1115,8 @@ void MainWindow::mouseReleaseEvent(QMouseEvent* event) {
 
     if (event->button() == Qt::LeftButton) {
         m_draggingWindow = false;
+        // A left click that focused the window is over: the next right-click plays/pauses.
+        m_activation.mouseClickFinished();
         event->accept();
         return;
     }
@@ -1119,24 +1138,26 @@ void MainWindow::wheelEvent(QWheelEvent* event) {
     int dy = !event->angleDelta().isNull() ? event->angleDelta().y() : event->pixelDelta().y();
 
     Qt::KeyboardModifiers mods = event->modifiers();
+    // Trackpads and smooth mice send many small events per gesture, then a glide of
+    // momentum events: deltas add up to one step (40 sideways, a 120 wheel notch
+    // vertically) and momentum is ignored (WheelAccumulator).
+    const Qt::ScrollPhase phase = event->phase();
+    const auto seekBy = [this, mods](int direction) {
+        const double seekAmount = direction * (mods & Qt::ShiftModifier ? 30.0 : 10.0);
+        m_player->seekRelative(seekAmount);
+        m_overlay->showOsd((seekAmount > 0) ? QStringLiteral("+%1s").arg(static_cast<int>(seekAmount))
+                                            : QStringLiteral("%1s").arg(static_cast<int>(seekAmount)));
+    };
 
     // 1. Horizontal scrubbing (Mac trackpad two-finger swipe right/left)
     if (std::abs(dx) > std::abs(dy) && dx != 0) {
         bool reversed = SettingsManager::instance().reverseTrackpadScrubbing();
         int effectiveDx = reversed ? -dx : dx;
 
-        m_accumulatedScrollX += effectiveDx;
         m_scrollResetTimer->start(250);
-
-        if (std::abs(m_accumulatedScrollX) >= 40) {
-            // Dragging right -> scrub forward (or reversed if enabled)
-            // Dragging left -> scrub backward (or reversed if enabled)
-            double seekAmount = (m_accumulatedScrollX > 0) ? (mods & Qt::ShiftModifier ? 30.0 : 10.0)
-                                                           : (mods & Qt::ShiftModifier ? -30.0 : -10.0);
-            m_player->seekRelative(seekAmount);
-            m_overlay->showOsd((seekAmount > 0) ? QStringLiteral("+%1s").arg(static_cast<int>(seekAmount))
-                                                : QStringLiteral("%1s").arg(static_cast<int>(seekAmount)));
-            m_accumulatedScrollX = 0;
+        // Dragging right -> scrub forward (or reversed if enabled)
+        if (const int step = m_wheelX.add(effectiveDx, phase)) {
+            seekBy(step);
         }
 
         m_overlay->showOverlay();
@@ -1148,19 +1169,16 @@ void MainWindow::wheelEvent(QWheelEvent* event) {
 
     // 2. Vertical scroll (mouse wheel / trackpad vertical)
     if (dy != 0) {
-        if (mods & Qt::ControlModifier) {
-            // Ctrl + Wheel: Volume adjustment (+/- 5%)
-            int step = (dy > 0) ? 5 : -5;
-            int newVol = std::clamp(m_player->volume() + step, 0, 100);
-            m_player->setVolume(newVol);
-            m_overlay->showVolumeLevel(newVol, m_player->isMuted());
-        } else {
-            // Vertical wheel seeking
-            double seekAmount = (dy > 0) ? (mods & Qt::ShiftModifier ? 30.0 : 10.0)
-                                         : (mods & Qt::ShiftModifier ? -30.0 : -10.0);
-            m_player->seekRelative(seekAmount);
-            m_overlay->showOsd((seekAmount > 0) ? QStringLiteral("+%1s").arg(static_cast<int>(seekAmount))
-                                                : QStringLiteral("%1s").arg(static_cast<int>(seekAmount)));
+        m_scrollResetTimer->start(250);
+        if (const int step = m_wheelY.add(dy, phase)) {
+            if (mods & Qt::ControlModifier) {
+                // Ctrl + Wheel: Volume adjustment (+/- 5%)
+                int newVol = std::clamp(m_player->volume() + step * 5, 0, 100);
+                m_player->setVolume(newVol);
+                m_overlay->showVolumeLevel(newVol, m_player->isMuted());
+            } else {
+                seekBy(step);
+            }
         }
 
         m_overlay->showOverlay();
@@ -1243,6 +1261,12 @@ void MainWindow::dropEvent(QDropEvent* event) {
 void MainWindow::keyPressEvent(QKeyEvent* event) {
     if (event->matches(QKeySequence::Open) || ((event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier)) && event->key() == Qt::Key_O)) {
         openFileDialog();
+        return;
+    }
+    if (!isPlayerKeyModifierFree(event->modifiers())) {
+        // Cmd/Ctrl combos (Cmd+C, Cmd+M, ...) are not player keys. macOS also sends no
+        // key-up for Cmd combos, which would leave the C speed boost stuck at 2x.
+        QWidget::keyPressEvent(event);
         return;
     }
 
@@ -1442,8 +1466,7 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
     switch (msg->message) {
     case WM_MOUSEACTIVATE:
         // The click that focuses the window must not also play/pause.
-        m_activatedByMouseClick = true;
-        m_lastActivationTime = QDateTime::currentMSecsSinceEpoch();
+        m_activation.activated(QDateTime::currentMSecsSinceEpoch(), true);
         *result = MA_ACTIVATEANDEAT;
         return true;
 
@@ -1477,19 +1500,22 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
         const qreal dpr = devicePixelRatioF();
         const int x = static_cast<int>(pt.x / dpr);
         const int y = static_cast<int>(pt.y / dpr);
-        const int w = width();
-        const int h = height();
-        const int m = m_borderMargin;   // 16px
-        const int c = m_cornerMargin;   // 32px
-
-        if (x <= c && y <= c) { *result = HTTOPLEFT; return true; }
-        if (x >= w - c && y <= c) { *result = HTTOPRIGHT; return true; }
-        if (x <= c && y >= h - c) { *result = HTBOTTOMLEFT; return true; }
-        if (x >= w - c && y >= h - c) { *result = HTBOTTOMRIGHT; return true; }
-        if (x <= m) { *result = HTLEFT; return true; }
-        if (x >= w - m) { *result = HTRIGHT; return true; }
-        if (y <= m) { *result = HTTOP; return true; }
-        if (y >= h - m) { *result = HTBOTTOM; return true; }
+        // Over an overlay control (close top-right, play bottom-left, fullscreen
+        // bottom-right) the click belongs to the control, not to a resize border.
+        const QPoint p(x, y);
+        const bool overControl = isInteractiveWidget(childAt(p), this);
+        if (overControl) { *result = HTCLIENT; return true; }
+        switch (resizeZoneAt(p, size(), m_borderMargin, m_cornerMargin, false)) {
+        case ResizeZone::TopLeft: *result = HTTOPLEFT; return true;
+        case ResizeZone::TopRight: *result = HTTOPRIGHT; return true;
+        case ResizeZone::BottomLeft: *result = HTBOTTOMLEFT; return true;
+        case ResizeZone::BottomRight: *result = HTBOTTOMRIGHT; return true;
+        case ResizeZone::Left: *result = HTLEFT; return true;
+        case ResizeZone::Right: *result = HTRIGHT; return true;
+        case ResizeZone::Top: *result = HTTOP; return true;
+        case ResizeZone::Bottom: *result = HTBOTTOM; return true;
+        case ResizeZone::None: break;
+        }
         break;
     }
 

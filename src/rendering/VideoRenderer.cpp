@@ -35,6 +35,13 @@ void VideoRenderer::setMediaInfo(const MediaInfo& info) {
     update();
 }
 
+void VideoRenderer::setHasVideo(bool hasVideo) {
+    if (m_hasVideo != hasVideo) {
+        m_hasVideo = hasVideo;
+        update();
+    }
+}
+
 void* VideoRenderer::getProcAddress(void* ctx, const char* name) {
     Q_UNUSED(ctx);
     QOpenGLContext* glctx = QOpenGLContext::currentContext();
