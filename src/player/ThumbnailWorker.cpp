@@ -116,6 +116,12 @@ void ThumbnailWorker::cleanupMpv() {
     }
 }
 
+void ThumbnailWorker::drainEvents(mpv_handle* mpv) {
+    if (!mpv) return;
+    while (mpv_wait_event(mpv, 0)->event_id != MPV_EVENT_NONE) {
+    }
+}
+
 bool ThumbnailWorker::waitForEvent(mpv_event_id wanted, double timeoutMs) {
     const auto t0 = Clock::now();
     while (m_running.load()) {
@@ -148,6 +154,7 @@ bool ThumbnailWorker::loadFile(const QString& file) {
 
     QByteArray fileUtf8 = file.toUtf8();
     const char* cmd[] = {"loadfile", fileUtf8.constData(), nullptr};
+    drainEvents(m_mpv); // events left over from an earlier timed-out wait
     if (mpv_command(m_mpv, cmd) < 0) return false;
 
     // FILE_LOADED: tracks known. PLAYBACK_RESTART: first frame decoded, so
@@ -177,6 +184,7 @@ bool ThumbnailWorker::renderFrame(double timestamp, QImage& outImage) {
 
     QByteArray timeStr = QByteArray::number(timestamp, 'f', 2);
     const char* seekCmd[] = {"seek", timeStr.constData(), "absolute+keyframes", nullptr};
+    drainEvents(m_mpv); // a late PLAYBACK_RESTART of an earlier seek is not ours
     if (mpv_command(m_mpv, seekCmd) < 0) return false;
 
     // Only render once the seek has finished and a new frame is ready; otherwise we

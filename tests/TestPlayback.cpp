@@ -54,6 +54,71 @@ int main(int argc, char* argv[]) {
         CHECK(vo == QStringLiteral("libmpv"));
     }
 
+    // Resume on open: MainWindow::onMediaLoaded seeks to the saved position from the
+    // mediaLoaded signal. mpv reports "duration" only after FILE_LOADED, so the seek used
+    // to be clamped to 0 (first file) or to the previous file's duration.
+    std::cout << "[TestPlayback] Testing seek from mediaLoaded (resume)..." << std::endl;
+    {
+        MediaPlayer resumePlayer;
+        CHECK(resumePlayer.initialize(MediaPlayer::VideoOutput::Headless));
+        double resumeAt = 2.0;
+        double durationAtLoad = -1.0;
+        auto c = QObject::connect(&resumePlayer, &MediaPlayer::mediaLoaded, [&](const MediaInfo& info) {
+            durationAtLoad = info.duration;
+            resumePlayer.seekAbsolute(resumeAt);
+            resumePlayer.pause();
+        });
+        resumePlayer.openMedia(findTestMedia(QStringLiteral("test_media/test_16_9.mp4"))); // 3.0 s
+        CHECK(waitFor(app, [&] { return durationAtLoad >= 0.0; }));
+        std::cout << "  duration at mediaLoaded: " << durationAtLoad << std::endl;
+        CHECK(std::abs(durationAtLoad - 3.0) < 0.1);
+        CHECK(waitFor(app, [&] { return resumePlayer.state() == PlaybackState::Paused &&
+                                        std::abs(resumePlayer.position() - resumeAt) < 0.3; }, 3000));
+        std::cout << "  position after resume: " << resumePlayer.position() << std::endl;
+
+        // A longer second file: the seek must not be clamped to the first file's 3 s.
+        durationAtLoad = -1.0;
+        resumeAt = 4.0;
+        resumePlayer.openMedia(findTestMedia(QStringLiteral("test_media/test_multi_track.mkv"))); // 5.0 s
+        CHECK(waitFor(app, [&] { return durationAtLoad >= 0.0; }));
+        std::cout << "  duration at mediaLoaded: " << durationAtLoad << std::endl;
+        CHECK(std::abs(durationAtLoad - 5.0) < 0.1);
+        CHECK(waitFor(app, [&] { return resumePlayer.state() == PlaybackState::Paused &&
+                                        std::abs(resumePlayer.position() - resumeAt) < 0.3; }, 3000));
+        std::cout << "  position after resume: " << resumePlayer.position() << std::endl;
+        QObject::disconnect(c);
+    }
+
+    // Media inspector: the decoder in use (hwdec-current) is only known once frames are
+    // decoded; a value read earlier (e.g. right at mediaLoaded) must not stick.
+    std::cout << "[TestPlayback] Testing hardware decoder in stream stats..." << std::endl;
+    {
+        MediaPlayer hwPlayer;
+        CHECK(hwPlayer.initialize(MediaPlayer::VideoOutput::Headless));
+        // Copy-back decoding works without a video output, so hwdec is in use if the machine has it.
+        mpv_set_property_string(hwPlayer.controller()->handle(), "hwdec", "auto-copy");
+        QString early;
+        auto c = QObject::connect(&hwPlayer, &MediaPlayer::mediaLoaded, [&](const MediaInfo&) {
+            early = hwPlayer.streamStats().hwdec;
+        });
+        hwPlayer.openMedia(findTestMedia(QStringLiteral("test_media/test_16_9.mp4")));
+        CHECK(waitFor(app, [&] { return !early.isEmpty() && hwPlayer.position() > 0.5; }));
+        QObject::disconnect(c);
+        char* hw = mpv_get_property_string(hwPlayer.controller()->handle(), "hwdec-current");
+        QString current = hw ? QString::fromUtf8(hw) : QString();
+        if (hw) mpv_free(hw);
+        if (current.isEmpty() || current == QStringLiteral("no")) current = QStringLiteral("Software");
+        const QString shown = hwPlayer.streamStats().hwdec;
+        std::cout << "  at mediaLoaded: " << early.toStdString() << ", now: " << shown.toStdString()
+                  << ", mpv: " << current.toStdString() << std::endl;
+        CHECK(shown == current);
+        // The decoder can change while playing (here: forced to software; in real use a
+        // hardware decoder that fails on the first frames). The inspector must follow.
+        hwPlayer.streamStats();
+        mpv_set_property_string(hwPlayer.controller()->handle(), "hwdec", "no");
+        CHECK(waitFor(app, [&] { return hwPlayer.streamStats().hwdec == QStringLiteral("Software"); }, 2000));
+    }
+
     // No window in this test: decode without a video output.
     MediaPlayer player;
     bool initOk = player.initialize(MediaPlayer::VideoOutput::Headless);
@@ -150,12 +215,25 @@ int main(int argc, char* argv[]) {
     for (const auto& trk : player.audioTracks()) {
         std::cout << "  Track " << trk.id << ": " << trk.displayName().toStdString() << " (selected=" << trk.selected << ")" << std::endl;
     }
+    auto mpvProp = [&](const char* name) {
+        char* v = mpv_get_property_string(player.controller()->handle(), name);
+        QString out = v ? QString::fromUtf8(v) : QString();
+        if (v) mpv_free(v);
+        return out;
+    };
     player.setAudioTrack(2);
+    CHECK(waitFor(app, [&] { return mpvProp("aid") == QStringLiteral("2"); }, 2000));
+    player.setSubtitleTrack(0);
+    CHECK(waitFor(app, [&] { return mpvProp("sid") == QStringLiteral("no"); }, 2000));
+    player.setVideoTrack(1);
+    CHECK(waitFor(app, [&] { return mpvProp("vid") == QStringLiteral("1"); }, 2000));
 
     // Test Dialogue Boost
     std::cout << "[TestPlayback] Testing Dialogue Boost..." << std::endl;
     player.setDialogueBoost(true);
+    CHECK(waitFor(app, [&] { return mpvProp("af").contains(QStringLiteral("dynaudnorm")); }, 2000));
     player.setDialogueBoost(false);
+    CHECK(waitFor(app, [&] { return mpvProp("af").isEmpty(); }, 2000));
 
     // Test Subtitle addition & delay sync
     std::cout << "[TestPlayback] Testing Subtitle addition & delay..." << std::endl;
@@ -194,7 +272,9 @@ int main(int argc, char* argv[]) {
     bool errorOccurred = false;
     QObject::connect(&player, &MediaPlayer::errorOccurred, [&](const QString& err) {
         std::cout << "Received expected error: " << err.toStdString() << std::endl;
-        errorOccurred = true;
+        // Only the corrupt file's own error: an earlier one (the subtitle add above) can
+        // still be queued, and this one must not arrive later, in the next test.
+        if (err.startsWith(QStringLiteral("Playback error"))) errorOccurred = true;
     });
     player.openMedia(findTestMedia(QStringLiteral("test_media/corrupt.mp4")));
     for (int i = 0; i < 100 && !errorOccurred; ++i) {
@@ -202,6 +282,12 @@ int main(int argc, char* argv[]) {
         app.processEvents();
     }
     CHECK(errorOccurred);
+    // Nothing is loaded now: position, duration and chapter must not keep the last file's values.
+    CHECK(waitFor(app, [&] { return player.position() == 0.0 && player.duration() == 0.0; }, 1000));
+    std::cout << "  after failed load: position " << player.position() << ", duration " << player.duration()
+              << ", chapter " << player.currentChapter() << std::endl;
+    CHECK(player.mediaInfo().duration == 0.0);
+    CHECK(player.currentChapter() == -1);
 
     // Item 13 + 16: libmpv is hardened and starts without its built-in Lua scripts.
     std::cout << "[TestPlayback] Testing hardened mpv options..." << std::endl;
