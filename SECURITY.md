@@ -32,6 +32,14 @@ in an issue.
 - Media metadata → Qt UI: titles and file names cross into Qt widgets. They must be shown as plain
   text, never as Qt rich text (HTML).
 - `config.json` → app: values are range-checked on load; a corrupt file falls back to defaults.
+- GitHub → self-updater (macOS): the release JSON comes from `api.github.com` over TLS; the
+  download must come from `github.com/jozeta/kvikplay/releases/download/` and match GitHub's
+  SHA-256 digest, checked over the received bytes and again over the file on disk. The unpacked
+  folder must hold exactly one plain-ASCII-named `.app`, which must pass
+  `codesign --verify --deep --strict` with a Developer ID requirement pinned to the running app's
+  Team ID, pass Gatekeeper (`spctl`) and carry the release's version. The install helper gets
+  every path as an argument, leaves the old app untouched if it can't be moved aside and moves it
+  back if the copy fails. Windows only opens the release page.
 
 ### Top risks
 

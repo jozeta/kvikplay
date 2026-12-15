@@ -4,7 +4,6 @@
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDir>
-#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QMessageBox>
@@ -16,6 +15,7 @@
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QUrl>
 #include <memory>
 
@@ -34,8 +34,35 @@ QNetworkRequest githubRequest(const QUrl& url) {
     return req;
 }
 
+// Runs on a worker thread: everything it needs is copied in, nothing touches widgets.
+struct VerifyJob {
+    QString zipPath;
+    QString workDir;
+    QString sha256;
+    QString version;
+    QString target;   // the running app bundle, to be replaced
+    QString ownExe;   // this process's executable
+    qint64 ownPid{0};
+};
+
+struct VerifyResult {
+    bool ok{false};
+    bool openPage{false}; // offer the release page instead
+    QString what;
+    QString why;
+    QString newApp;
+};
+
+VerifyResult failure(const QString& what, const QString& why, bool openPage = false) {
+    VerifyResult r;
+    r.what = what;
+    r.why = why;
+    r.openPage = openPage;
+    return r;
+}
+
 #ifdef Q_OS_MACOS
-// Runs a tool and returns its exit code; output (stdout+stderr) in *out.
+// Runs a tool and returns its exit code; output (stdout+stderr) in *out. Worker thread only.
 int run(const QString& program, const QStringList& args, QString* out = nullptr) {
     QProcess p;
     p.setProcessChannelMode(QProcess::MergedChannels);
@@ -59,12 +86,118 @@ QString runningBundlePath() {
 }
 #endif
 
+// Every check, in trust order. Stops at the first failure; the caller removes workDir
+// unless the result is ok.
+VerifyResult runVerification(const VerifyJob& job, const std::atomic_bool& cancelled) {
+    const QString notInstalled = QStringLiteral("The update was not installed.");
+    const VerifyResult stopped = failure(notInstalled, QString());
+#ifdef Q_OS_MACOS
+    if (job.target.isEmpty() || !QFileInfo(QFileInfo(job.target).absolutePath()).isWritable()) {
+        return failure(QStringLiteral("The update can't be installed automatically."),
+                       QStringLiteral("Kvikplay can't write to the folder it is in. "
+                                      "The download page opens so you can install it yourself."), true);
+    }
+    // The running app is trusted; its Team ID pins who may sign the update.
+    const QString requirement = developerIdRequirement(teamIdOf(job.target));
+    if (requirement.isEmpty()) {
+        return failure(QStringLiteral("The update can't be installed automatically."),
+                       QStringLiteral("This copy of Kvikplay isn't signed by a developer, so it can't verify "
+                                      "the update. The download page opens instead."), true);
+    }
+    if (cancelled) return stopped;
+
+    // The bytes on disk, not just the bytes that came over the network.
+    if (sha256OfFile(job.zipPath) != job.sha256) {
+        return failure(notInstalled,
+                       QStringLiteral("The downloaded file doesn't match the checksum GitHub published for it, "
+                                      "so it may be damaged or tampered with. Nothing was changed."));
+    }
+    if (cancelled) return stopped;
+
+    const QString unpacked = job.workDir + QStringLiteral("/unpacked");
+    if (run(QStringLiteral("/usr/bin/ditto"), {QStringLiteral("-x"), QStringLiteral("-k"), job.zipPath, unpacked}) != 0) {
+        return failure(notInstalled, QStringLiteral("The download couldn't be unpacked."));
+    }
+    const QString appName = pickUnpackedApp(QDir(unpacked).entryList(
+        QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System));
+    const QString newApp = appName.isEmpty() ? QString() : unpacked + QLatin1Char('/') + appName;
+    const QFileInfo appInfo(newApp);
+    if (newApp.isEmpty() || !appInfo.isDir() || appInfo.isSymLink()) {
+        return failure(notInstalled, QStringLiteral("The download doesn't contain the Kvikplay app. Nothing was changed."));
+    }
+    if (cancelled) return stopped;
+
+    // Only an intact app signed with a Developer ID of the same team and accepted by Gatekeeper.
+    const bool signatureOk =
+        run(QStringLiteral("/usr/bin/codesign"), {QStringLiteral("--verify"), QStringLiteral("--deep"),
+                                                  QStringLiteral("--strict"), QStringLiteral("-R"),
+                                                  QLatin1Char('=') + requirement, newApp}) == 0 &&
+        !cancelled &&
+        run(QStringLiteral("/usr/sbin/spctl"), {QStringLiteral("--assess"), QStringLiteral("--type"),
+                                                QStringLiteral("execute"), newApp}) == 0;
+    if (cancelled) return stopped;
+    if (!signatureOk) {
+        return failure(notInstalled,
+                       QStringLiteral("The downloaded app isn't signed by the Kvikplay developer or isn't approved "
+                                      "by macOS. Nothing was changed."));
+    }
+
+    // Info.plist is sealed by the signature checked above, so its version can be trusted.
+    QString bundleVersion;
+    run(QStringLiteral("/usr/bin/plutil"), {QStringLiteral("-extract"), QStringLiteral("CFBundleShortVersionString"),
+                                            QStringLiteral("raw"), QStringLiteral("-o"), QStringLiteral("-"),
+                                            newApp + QStringLiteral("/Contents/Info.plist")}, &bundleVersion);
+    if (!bundleVersionMatches(bundleVersion, job.version)) {
+        return failure(notInstalled,
+                       QStringLiteral("The downloaded app isn't Kvikplay %1. Nothing was changed.").arg(job.version));
+    }
+
+    // Other windows opened with `open -n` run from the same bundle; replacing it under
+    // them is unsafe, so ask the user to close them first.
+    QString ps;
+    run(QStringLiteral("/bin/ps"), {QStringLiteral("-axo"), QStringLiteral("pid=,comm=")}, &ps);
+    const QString canonicalExe = QFileInfo(job.ownExe).canonicalFilePath();
+    if (!otherInstancePids(ps, job.ownExe, job.ownPid).isEmpty() ||
+        (!canonicalExe.isEmpty() && !otherInstancePids(ps, canonicalExe, job.ownPid).isEmpty())) {
+        return failure(notInstalled,
+                       QStringLiteral("Another Kvikplay window is open. Close the other Kvikplay windows and "
+                                      "try again. Nothing was changed."));
+    }
+    if (cancelled) return stopped;
+
+    VerifyResult ok;
+    ok.ok = true;
+    ok.newApp = newApp;
+    return ok;
+#else
+    Q_UNUSED(job);
+    Q_UNUSED(cancelled);
+    Q_UNUSED(stopped);
+    return failure(QStringLiteral("The update can't be installed automatically."),
+                   QStringLiteral("The download page opens so you can install it yourself."), true);
+#endif
+}
+
 } // namespace
 
 UpdateManager::UpdateManager(QWidget* dialogParent, QObject* parent)
     : QObject(parent)
     , m_net(new QNetworkAccessManager(this))
     , m_dialogParent(dialogParent) {}
+
+UpdateManager::~UpdateManager() {
+    // A verification still running cleans up its own folder once it sees this.
+    if (m_verifyCancelled) *m_verifyCancelled = true;
+    // A download still running: stop it without running its finished handler, then remove
+    // its temp folder (the file is closed when the reply's handlers are destroyed).
+    if (m_download) {
+        m_download->disconnect();
+        m_download->abort();
+        delete m_download.data();
+    }
+    delete m_progress.data();
+    if (!m_downloadDir.isEmpty()) QDir(m_downloadDir).removeRecursively();
+}
 
 void UpdateManager::checkForUpdates(bool userInitiated) {
     if (m_busy) return;
@@ -135,19 +268,23 @@ void UpdateManager::onReleaseInfo(const ReleaseInfo& info, bool userInitiated) {
 }
 
 void UpdateManager::downloadAndInstall(const ReleaseInfo& info) {
-    auto tmp = std::make_shared<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/kvikplay-update-XXXXXX"));
-    if (!tmp->isValid()) {
+    QTemporaryDir tmp(QDir::tempPath() + QStringLiteral("/kvikplay-update-XXXXXX"));
+    if (!tmp.isValid()) {
         showError(QStringLiteral("Couldn't download the update."), QStringLiteral("No temporary folder is available."));
         return;
     }
-    tmp->setAutoRemove(false); // the installer helper cleans it up after the swap
-    const QString zipPath = tmp->filePath(info.assetName);
+    tmp.setAutoRemove(false); // removed below on failure, or by the installer helper after the swap
+    const QString workDir = tmp.path();
+    const QString zipPath = tmp.filePath(info.assetName);
     auto file = std::make_shared<QFile>(zipPath);
     if (!file->open(QIODevice::WriteOnly)) {
-        showError(QStringLiteral("Couldn't download the update."), file->errorString());
+        const QString why = file->errorString();
+        QDir(workDir).removeRecursively();
+        showError(QStringLiteral("Couldn't download the update."), why);
         return;
     }
     auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
+    auto writeError = std::make_shared<QString>(); // set when saving to disk fails
 
     auto* progress = new QProgressDialog(QStringLiteral("Downloading Kvikplay %1…").arg(info.version),
                                          QStringLiteral("Cancel"), 0, 100, m_dialogParent);
@@ -157,124 +294,120 @@ void UpdateManager::downloadAndInstall(const ReleaseInfo& info) {
     progress->setValue(0);
 
     m_busy = true;
+    m_downloadDir = workDir;
+    m_progress = progress;
     QNetworkReply* reply = m_net->get(githubRequest(QUrl(info.assetUrl)));
-    connect(reply, &QNetworkReply::readyRead, this, [reply, file, hash]() {
-        const QByteArray chunk = reply->readAll();
+    m_download = reply;
+    auto save = [file, hash, writeError](const QByteArray& chunk) {
+        if (!writeError->isEmpty() || chunk.isEmpty()) return;
         hash->addData(chunk);
-        file->write(chunk);
+        if (file->write(chunk) != chunk.size()) {
+            *writeError = file->errorString().isEmpty() ? QStringLiteral("The disk may be full.") : file->errorString();
+        }
+    };
+    connect(reply, &QNetworkReply::readyRead, this, [reply, save, writeError]() {
+        save(reply->readAll());
+        if (!writeError->isEmpty()) reply->abort();
     });
     connect(reply, &QNetworkReply::downloadProgress, progress, [progress](qint64 got, qint64 total) {
         if (total > 0) progress->setValue(static_cast<int>(got * 100 / total));
     });
     connect(progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, file, hash, progress, info, zipPath, tmp]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, file, hash, writeError, save, progress, info, zipPath,
+                                                    workDir]() {
         reply->deleteLater();
         progress->deleteLater();
-        m_busy = false;
-        const QByteArray rest = reply->readAll();
-        hash->addData(rest);
-        file->write(rest);
+        m_download = nullptr;
+        m_downloadDir.clear();
+        save(reply->readAll());
+        if (writeError->isEmpty() && !file->flush()) *writeError = file->errorString();
         file->close();
+        if (writeError->isEmpty() && file->error() != QFileDevice::NoError) *writeError = file->errorString();
 
+        if (!writeError->isEmpty()) {
+            m_busy = false;
+            QDir(workDir).removeRecursively();
+            showError(QStringLiteral("Couldn't save the update."),
+                      QStringLiteral("%1\n\nNothing was changed.").arg(*writeError));
+            return;
+        }
         if (reply->error() == QNetworkReply::OperationCanceledError) {
-            QDir(tmp->path()).removeRecursively();
+            m_busy = false;
+            QDir(workDir).removeRecursively();
             return;
         }
         if (reply->error() != QNetworkReply::NoError) {
-            QDir(tmp->path()).removeRecursively();
+            m_busy = false;
+            QDir(workDir).removeRecursively();
             showError(QStringLiteral("Couldn't download the update."),
                       QStringLiteral("%1\n\nTry again later.").arg(reply->errorString()));
             return;
         }
         if (QString::fromLatin1(hash->result().toHex()) != info.sha256) {
-            QDir(tmp->path()).removeRecursively();
+            m_busy = false;
+            QDir(workDir).removeRecursively();
             showError(QStringLiteral("The update was not installed."),
                       QStringLiteral("The downloaded file doesn't match the checksum GitHub published for it, "
                                      "so it may be damaged or tampered with. Nothing was changed."));
             return;
         }
-        installDownloaded(zipPath, info);
+        verifyDownloaded(zipPath, info);
     });
 }
 
-void UpdateManager::installDownloaded(const QString& zipPath, const ReleaseInfo& info) {
-    const QString workDir = QFileInfo(zipPath).absolutePath();
-    const QString pid = QString::number(QCoreApplication::applicationPid());
-
+void UpdateManager::verifyDownloaded(const QString& zipPath, const ReleaseInfo& info) {
+    VerifyJob job;
+    job.zipPath = zipPath;
+    job.workDir = QFileInfo(zipPath).absolutePath();
+    job.sha256 = info.sha256;
+    job.version = info.version;
 #ifdef Q_OS_MACOS
-    const QString target = runningBundlePath();
-    if (target.isEmpty() || !QFileInfo(QFileInfo(target).absolutePath()).isWritable()) {
-        QDir(workDir).removeRecursively();
-        showError(QStringLiteral("The update can't be installed automatically."),
-                  QStringLiteral("Kvikplay can't write to the folder it is in. "
-                                 "The download page opens so you can install it yourself."));
-        openReleasePage(info);
-        return;
-    }
-    const QString ownTeam = teamIdOf(target);
-    if (ownTeam.isEmpty()) {
-        QDir(workDir).removeRecursively();
-        showError(QStringLiteral("The update can't be installed automatically."),
-                  QStringLiteral("This copy of Kvikplay isn't signed by a developer, so it can't verify "
-                                 "the update. The download page opens instead."));
-        openReleasePage(info);
-        return;
-    }
-
-    const QString unpacked = workDir + QStringLiteral("/unpacked");
-    QString out;
-    if (run(QStringLiteral("/usr/bin/ditto"), {QStringLiteral("-x"), QStringLiteral("-k"), zipPath, unpacked}, &out) != 0) {
-        QDir(workDir).removeRecursively();
-        showError(QStringLiteral("The update was not installed."), QStringLiteral("The download couldn't be unpacked."));
-        return;
-    }
-    QString newApp;
-    QDirIterator it(unpacked, {QStringLiteral("*.app")}, QDir::Dirs, QDirIterator::NoIteratorFlags);
-    if (it.hasNext()) newApp = it.next();
-
-    // Only an intact app signed by the same developer team and accepted by Gatekeeper.
-    const bool signatureOk = !newApp.isEmpty() &&
-        run(QStringLiteral("/usr/bin/codesign"), {QStringLiteral("--verify"), QStringLiteral("--deep"),
-                                                  QStringLiteral("--strict"), newApp}) == 0 &&
-        teamIdOf(newApp) == ownTeam &&
-        run(QStringLiteral("/usr/sbin/spctl"), {QStringLiteral("--assess"), QStringLiteral("--type"),
-                                                QStringLiteral("execute"), newApp}) == 0;
-    if (!signatureOk) {
-        QDir(workDir).removeRecursively();
-        showError(QStringLiteral("The update was not installed."),
-                  QStringLiteral("The downloaded app isn't signed by the Kvikplay developer or isn't approved "
-                                 "by macOS. Nothing was changed."));
-        return;
-    }
-
-    // After Kvikplay has quit: move the old app aside, copy the new one into place,
-    // restore the old one if anything fails, relaunch, clean up. Paths are passed as
-    // arguments ($1..$4), never pasted into the script.
-    const QString script = QStringLiteral(
-        "pid=\"$1\"; old=\"$2\"; new=\"$3\"; work=\"$4\"\n"
-        "while kill -0 \"$pid\" 2>/dev/null; do sleep 0.2; done\n"
-        "backup=\"$old.update-backup\"\n"
-        "rm -rf \"$backup\"\n"
-        "if mv \"$old\" \"$backup\" && /usr/bin/ditto \"$new\" \"$old\"; then\n"
-        "  rm -rf \"$backup\"\n"
-        "else\n"
-        "  rm -rf \"$old\"; mv \"$backup\" \"$old\"\n"
-        "fi\n"
-        "rm -rf \"$work\"\n"
-        "/usr/bin/open \"$old\"\n");
-    const bool started = QProcess::startDetached(QStringLiteral("/bin/sh"),
-        {QStringLiteral("-c"), script, QStringLiteral("kvikplay-update"), pid, target, newApp, workDir});
-#else
-    const bool started = false;
+    job.target = runningBundlePath();
 #endif
+    job.ownExe = QCoreApplication::applicationFilePath();
+    job.ownPid = QCoreApplication::applicationPid();
 
-    if (!started) {
-        QDir(workDir).removeRecursively();
-        showError(QStringLiteral("The update was not installed."), QStringLiteral("The installer couldn't be started."));
-        return;
-    }
-    emit aboutToInstall();
-    QApplication::quit(); // the helper waits for this process to exit
+    // ditto, codesign, spctl and the hash can take many seconds: keep them off the GUI thread.
+    auto* busy = new QProgressDialog(QStringLiteral("Verifying the update…"), QString(), 0, 0, m_dialogParent);
+    busy->setWindowTitle(QStringLiteral("Updating Kvikplay"));
+    busy->setCancelButton(nullptr);
+    busy->setWindowModality(Qt::WindowModal);
+    busy->setMinimumDuration(0);
+    busy->setValue(0);
+
+    m_busy = true;
+    auto cancelled = std::make_shared<std::atomic_bool>(false);
+    m_verifyCancelled = cancelled;
+    auto result = std::make_shared<VerifyResult>();
+    QThread* worker = QThread::create([job, cancelled, result]() {
+        *result = runVerification(job, *cancelled);
+        if (!result->ok || *cancelled) QDir(job.workDir).removeRecursively();
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    connect(worker, &QThread::finished, this, [this, result, info, job, busy]() {
+        busy->close();
+        busy->deleteLater();
+        m_verifyCancelled.reset();
+        m_busy = false;
+        if (!result->ok) {
+            if (!result->why.isEmpty()) showError(result->what, result->why);
+            if (result->openPage) openReleasePage(info);
+            return;
+        }
+        // After Kvikplay has quit, the helper swaps the app in with rollback and relaunches
+        // it. Paths are passed as arguments, never pasted into the script.
+        const bool started = QProcess::startDetached(QStringLiteral("/bin/sh"),
+            {QStringLiteral("-c"), installHelperScript(), QStringLiteral("kvikplay-update"),
+             QString::number(job.ownPid), job.target, result->newApp, job.workDir, QStringLiteral("/usr/bin/open")});
+        if (!started) {
+            QDir(job.workDir).removeRecursively();
+            showError(QStringLiteral("The update was not installed."), QStringLiteral("The installer couldn't be started."));
+            return;
+        }
+        emit aboutToInstall();
+        QApplication::quit(); // the helper waits for this process to exit
+    });
+    worker->start();
 }
 
 void UpdateManager::showError(const QString& what, const QString& why) {
