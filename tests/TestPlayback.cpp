@@ -185,12 +185,25 @@ int main(int argc, char* argv[]) {
     for (const auto& trk : player.audioTracks()) {
         std::cout << "  Track " << trk.id << ": " << trk.displayName().toStdString() << " (selected=" << trk.selected << ")" << std::endl;
     }
+    auto mpvProp = [&](const char* name) {
+        char* v = mpv_get_property_string(player.controller()->handle(), name);
+        QString out = v ? QString::fromUtf8(v) : QString();
+        if (v) mpv_free(v);
+        return out;
+    };
     player.setAudioTrack(2);
+    CHECK(waitFor(app, [&] { return mpvProp("aid") == QStringLiteral("2"); }, 2000));
+    player.setSubtitleTrack(0);
+    CHECK(waitFor(app, [&] { return mpvProp("sid") == QStringLiteral("no"); }, 2000));
+    player.setVideoTrack(1);
+    CHECK(waitFor(app, [&] { return mpvProp("vid") == QStringLiteral("1"); }, 2000));
 
     // Test Dialogue Boost
     std::cout << "[TestPlayback] Testing Dialogue Boost..." << std::endl;
     player.setDialogueBoost(true);
+    CHECK(waitFor(app, [&] { return mpvProp("af").contains(QStringLiteral("dynaudnorm")); }, 2000));
     player.setDialogueBoost(false);
+    CHECK(waitFor(app, [&] { return mpvProp("af").isEmpty(); }, 2000));
 
     // Test Subtitle addition & delay sync
     std::cout << "[TestPlayback] Testing Subtitle addition & delay..." << std::endl;

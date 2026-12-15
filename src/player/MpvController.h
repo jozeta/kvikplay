@@ -116,6 +116,7 @@ private:
     void updateVideoParams();
     void updateTracks();
     void updateChapters();
+    void setPropertyStringAsync(const char* name, const QByteArray& value);
 
     mpv_handle* m_mpv{nullptr};
     PlaybackState m_state{PlaybackState::Idle};

@@ -461,22 +461,26 @@ void MpvController::updateTracks() {
     }
 }
 
+// Never blocks the GUI thread on mpv (a track or filter change can take a while).
+// mpv copies the string before returning, so a temporary is fine.
+void MpvController::setPropertyStringAsync(const char* name, const QByteArray& value) {
+    const char* data = value.constData();
+    mpv_set_property_async(m_mpv, 0, name, MPV_FORMAT_STRING, &data);
+}
+
 void MpvController::setAudioTrack(int id) {
     if (!m_mpv) return;
-    QByteArray val = (id > 0) ? QByteArray::number(id) : QByteArray("no");
-    mpv_set_property_string(m_mpv, "aid", val.constData());
+    setPropertyStringAsync("aid", (id > 0) ? QByteArray::number(id) : QByteArray("no"));
 }
 
 void MpvController::setVideoTrack(int id) {
     if (!m_mpv) return;
-    QByteArray val = (id > 0) ? QByteArray::number(id) : QByteArray("no");
-    mpv_set_property_string(m_mpv, "vid", val.constData());
+    setPropertyStringAsync("vid", (id > 0) ? QByteArray::number(id) : QByteArray("no"));
 }
 
 void MpvController::setSubtitleTrack(int id) {
     if (!m_mpv) return;
-    QByteArray val = (id > 0) ? QByteArray::number(id) : QByteArray("no");
-    mpv_set_property_string(m_mpv, "sid", val.constData());
+    setPropertyStringAsync("sid", (id > 0) ? QByteArray::number(id) : QByteArray("no"));
 }
 
 void MpvController::loadFile(const QString& filePath) {
@@ -627,11 +631,7 @@ void MpvController::takeScreenshot(bool includeSubtitles) {
 
 void MpvController::setDialogueBoost(bool enabled) {
     if (!m_mpv) return;
-    if (enabled) {
-        mpv_set_property_string(m_mpv, "af", "dynaudnorm=f=75:g=25:p=0.55");
-    } else {
-        mpv_set_property_string(m_mpv, "af", "");
-    }
+    setPropertyStringAsync("af", enabled ? QByteArray("dynaudnorm=f=75:g=25:p=0.55") : QByteArray());
 }
 
 void MpvController::addSubtitleTrack(const QString& filePath) {
