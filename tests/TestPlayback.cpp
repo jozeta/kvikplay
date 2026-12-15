@@ -272,7 +272,9 @@ int main(int argc, char* argv[]) {
     bool errorOccurred = false;
     QObject::connect(&player, &MediaPlayer::errorOccurred, [&](const QString& err) {
         std::cout << "Received expected error: " << err.toStdString() << std::endl;
-        errorOccurred = true;
+        // Only the corrupt file's own error: an earlier one (the subtitle add above) can
+        // still be queued, and this one must not arrive later, in the next test.
+        if (err.startsWith(QStringLiteral("Playback error"))) errorOccurred = true;
     });
     player.openMedia(findTestMedia(QStringLiteral("test_media/corrupt.mp4")));
     for (int i = 0; i < 100 && !errorOccurred; ++i) {
