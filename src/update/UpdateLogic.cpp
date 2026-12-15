@@ -1,4 +1,6 @@
 #include "UpdateLogic.h"
+#include <QCryptographicHash>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -64,10 +66,86 @@ std::optional<ReleaseInfo> parseLatestRelease(const QByteArray& json, const QStr
 }
 
 QString teamIdentifierFromCodesign(const QString& codesignOutput) {
-    static const QRegularExpression re(QStringLiteral("^TeamIdentifier=([A-Z0-9]{10})$"),
-                                       QRegularExpression::MultilineOption);
-    const auto m = re.match(codesignOutput);
-    return m.hasMatch() ? m.captured(1) : QString();
+    static const QRegularExpression id(QStringLiteral("^[A-Z0-9]{10}$"));
+    const QString key = QStringLiteral("TeamIdentifier=");
+    QString last;
+    bool found = false;
+    for (const QString& line : codesignOutput.split(QLatin1Char('\n'))) {
+        if (!line.startsWith(key)) continue;
+        last = line.mid(key.size()).trimmed();
+        found = true;
+    }
+    return found && id.match(last).hasMatch() ? last : QString();
+}
+
+QString developerIdRequirement(const QString& teamId) {
+    static const QRegularExpression id(QStringLiteral("^[A-Z0-9]{10}$"));
+    if (!id.match(teamId).hasMatch()) return QString();
+    // Apple's Developer ID Application requirement: an Apple-anchored chain whose
+    // intermediate is the Developer ID CA and whose leaf is a Developer ID Application
+    // certificate for this team.
+    return QStringLiteral("anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and "
+                          "certificate leaf[field.1.2.840.113635.100.6.1.13] and "
+                          "certificate leaf[subject.OU] = \"%1\"").arg(teamId);
+}
+
+bool isPlainBundleName(const QString& name) {
+    const QString suffix = QStringLiteral(".app");
+    if (!name.endsWith(suffix) || name.size() <= suffix.size() || name.startsWith(QLatin1Char('.'))) return false;
+    for (const QChar c : name) {
+        if (c.unicode() < 0x20 || c.unicode() > 0x7e || c == QLatin1Char('/')) return false;
+    }
+    return true;
+}
+
+QString pickUnpackedApp(const QStringList& entries) {
+    return entries.size() == 1 && isPlainBundleName(entries.first()) ? entries.first() : QString();
+}
+
+QString sha256OfFile(const QString& path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return QString();
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&f) || f.error() != QFileDevice::NoError) return QString();
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+bool bundleVersionMatches(const QString& plutilOutput, const QString& expectedVersion) {
+    const QString v = plutilOutput.trimmed();
+    return parseVersion(v).has_value() && v == expectedVersion;
+}
+
+QList<qint64> otherInstancePids(const QString& psOutput, const QString& executablePath, qint64 ownPid) {
+    QList<qint64> pids;
+    for (const QString& raw : psOutput.split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        const qsizetype space = line.indexOf(QLatin1Char(' '));
+        if (space <= 0) continue;
+        bool ok = false;
+        const qint64 pid = line.left(space).toLongLong(&ok);
+        if (!ok || pid == ownPid) continue;
+        if (line.mid(space + 1).trimmed() == executablePath) pids.append(pid);
+    }
+    return pids;
+}
+
+QString installHelperScript() {
+    // Paths only ever arrive as arguments ($1..$5), never pasted into the script text.
+    return QStringLiteral(
+        "pid=\"$1\"; old=\"$2\"; new=\"$3\"; work=\"$4\"; launcher=\"$5\"\n"
+        "while kill -0 \"$pid\" 2>/dev/null; do sleep 0.2; done\n"
+        "backup=\"$old.update-backup\"\n"
+        "[ -d \"$old\" ] && rm -rf \"$backup\"\n"
+        "if [ -d \"$old\" ] && [ ! -e \"$backup\" ] && mv \"$old\" \"$backup\"; then\n"
+        "  if /usr/bin/ditto \"$new\" \"$old\"; then\n"
+        "    rm -rf \"$backup\"\n"
+        "  else\n"
+        "    rm -rf \"$old\"\n"
+        "    mv \"$backup\" \"$old\"\n"
+        "  fi\n"
+        "fi\n"
+        "rm -rf \"$work\"\n"
+        "\"$launcher\" -n \"$old\"\n");
 }
 
 QString currentPlatformSuffix() {
