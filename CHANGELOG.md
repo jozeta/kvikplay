@@ -4,6 +4,50 @@ All notable changes to Kvikplay. Newest first. Versions follow [semantic version
 
 ## Unreleased
 
+### Fixed
+- **Resume:** opening a file jumps to the saved position again. Before, it started at 0:00
+  (or was cut off at the previous file's length) while the message said "Resumed at…".
+- **Scrolling:** a trackpad swipe or smooth-scrolling mouse no longer seeks (or changes the
+  volume) dozens of times per gesture, and momentum scrolling is ignored.
+- Messages (playback errors, "Resumed at", chapter, next/previous, subtitles loaded) now show
+  while the controls are hidden.
+- The window no longer jumps to 960×540 between files, and keeps its size in picture-in-picture
+  or when the video size hasn't changed.
+- Windows: the close, play and fullscreen buttons in the corners are clickable instead of
+  starting a window resize.
+- Picture-in-picture from fullscreen leaves fullscreen first; quitting in picture-in-picture no
+  longer makes the next start small, in the corner and always on top.
+- The first quick right-click after focusing the window with a click plays/pauses.
+- Video whose size arrives after the file has loaded is shown instead of the audio placeholder.
+- Position, duration and chapter no longer keep the previous file's values after a file fails
+  to load (which could save a wrong resume position).
+- Changing audio, video or subtitle track and toggling dialogue boost no longer wait on the
+  player engine; the controls stay responsive.
+- The controls no longer hide during a timeline or volume drag longer than 5 s.
+- Clicking the timeline of a stream with unknown length no longer jumps to the start.
+- Cmd/Ctrl shortcuts such as Cmd+C or Cmd+M no longer start the speed boost or mute.
+- A window saved on a monitor left of or above the main one reopens there.
+- The media inspector shows the decoder actually in use (it could stick at "Software").
+- Timeline thumbnails no longer show the wrong frame after a slow seek, or a frame for an
+  earlier hover position.
+- The right-click menu no longer leaks memory each time it opens.
+- Starting a second Kvikplay or running `--version` no longer erases the running instance's
+  diagnostics log.
+- Video fills the window exactly at fractional display scaling (125 %, 150 %).
+
+### Security
+- Updater: the new app must be signed with a Developer ID certificate of the same team,
+  checked by `codesign` itself (a crafted file name could fool the old Team ID check), and its
+  version must match the release.
+- Updater: if the old app can't be moved aside, it is left untouched (it could be deleted
+  before); the download's writes are checked and the file is hashed again before unpacking;
+  temporary folders are removed on every path.
+- Updater: verification runs off the main thread with a "Verifying…" dialog instead of
+  freezing the window, and an update waits until other Kvikplay windows are closed.
+
+### Changed
+- The version number lives in a `VERSION` file (the build, CI and tests read it).
+
 ## 1.3.0 — 2026-11-25
 
 ### Fixed

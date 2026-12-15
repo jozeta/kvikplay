@@ -34,9 +34,7 @@ open build/kvikplay.app                       # macOS
 ./build/kvikplay.app/Contents/MacOS/kvikplay file.mkv
 ```
 
-Tests use plain `assert()`. **Run them in a Debug build**: Release defines `NDEBUG`, which removes
-every assert, so a Release `ctest` passes whatever happens. `test_playback` needs the media in
-`test_media/` (gitignored for now, so a fresh clone can't run it).
+`test_playback` and `test_thumbnails` use the small clips in `test_media/` (committed).
 
 Tests use `CHECK()` from `tests/TestCheck.h` (never `assert()`, which Release removes), run from
 the source tree and get `KVIKPLAY_CONFIG_DIR` pointed at a temp folder (see `CMakeLists.txt`).
