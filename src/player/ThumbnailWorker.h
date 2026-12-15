@@ -23,6 +23,10 @@ public:
     void requestThumbnail(double timestamp);
     void stop();
 
+    // Discards every queued event of `mpv`, so a wait that follows only sees events of
+    // the command issued after it (a late PLAYBACK_RESTART from a timed-out seek stays queued).
+    static void drainEvents(mpv_handle* mpv);
+
 signals:
     void thumbnailReady(double timestamp, const QImage& image);
 

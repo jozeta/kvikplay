@@ -75,6 +75,40 @@ int main(int argc, char* argv[]) {
     CHECK(c.isNull());
 
     worker.stop();
+
+    // After a wait times out, a late PLAYBACK_RESTART stays queued; the next thumbnail
+    // must not take it for its own seek. The worker drains the queue before each command.
+    std::cout << "[TestThumbnails] Stale mpv events are drained..." << std::endl;
+    {
+        mpv_handle* h = mpv_create();
+        CHECK(h);
+        mpv_set_option_string(h, "vo", "null");
+        mpv_set_option_string(h, "ao", "null");
+        mpv_set_option_string(h, "pause", "yes");
+        mpv_set_option_string(h, "keep-open", "yes");
+        mpv_set_option_string(h, "idle", "yes");
+        CHECK(mpv_initialize(h) >= 0);
+        const QByteArray file = QFileInfo(QStringLiteral("test_media/test_16_9.mp4")).absoluteFilePath().toUtf8();
+        const char* load[] = {"loadfile", file.constData(), nullptr};
+        CHECK(mpv_command(h, load) >= 0);
+        const char* seek[] = {"seek", "1.0", "absolute", nullptr};
+        bool seekIssued = false;
+        for (int i = 0; i < 300; ++i) { // ~3 s: wait until loaded, then seek without waiting
+            mpv_event* ev = mpv_wait_event(h, 0.01);
+            if (ev->event_id == MPV_EVENT_FILE_LOADED) {
+                CHECK(mpv_command(h, seek) >= 0);
+                seekIssued = true;
+                break;
+            }
+        }
+        CHECK(seekIssued);
+        QThread::msleep(500); // the seek's PLAYBACK_RESTART is now queued, unread
+        ThumbnailWorker::drainEvents(h);
+        mpv_event* next = mpv_wait_event(h, 0);
+        CHECK(next->event_id == MPV_EVENT_NONE);
+        mpv_terminate_destroy(h);
+    }
+
     std::cout << "[TestThumbnails] All thumbnail tests passed!" << std::endl;
     return 0;
 }
