@@ -109,6 +109,14 @@ int main(int argc, char* argv[]) {
     CHECK(settingTexts.contains(QStringLiteral("Start in Fullscreen")));
     CHECK(settingTexts.contains(QStringLiteral("File Associations…")));
 
+    std::cout << "[TestContextMenu] Rebuilding does not pile up old submenus..." << std::endl;
+    menu.rebuild(s);
+    const auto submenus = menu.findChildren<QMenu*>(Qt::FindDirectChildrenOnly).size();
+    for (int i = 0; i < 5; ++i) menu.rebuild(s);
+    CHECK(menu.findChildren<QMenu*>(Qt::FindDirectChildrenOnly).size() == submenus);
+    menu.rebuild(empty);
+    CHECK(menu.findChildren<QMenu*>(Qt::FindDirectChildrenOnly).size() < submenus);
+
     std::cout << "[TestContextMenu] All tests passed!" << std::endl;
     return 0;
 }

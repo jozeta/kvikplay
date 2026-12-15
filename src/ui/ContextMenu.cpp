@@ -83,7 +83,11 @@ QAction* ContextMenu::addHinted(QMenu* menu, const QString& text, const QKeySequ
 }
 
 void ContextMenu::rebuild(const MenuState& s) {
-    clear(); // deletes the old actions and submenus parented to them
+    // clear() deletes only the actions this menu owns. A submenu made by addMenu(title)
+    // is a child of this menu (its menuAction belongs to the submenu), so delete those
+    // too, or every opening of the menu would leave the old ones behind.
+    clear();
+    qDeleteAll(findChildren<QMenu*>(Qt::FindDirectChildrenOnly));
 
     if (s.hasMedia) {
         QAction* playPause = addHinted(this, s.playing ? QStringLiteral("Pause") : QStringLiteral("Play"),
