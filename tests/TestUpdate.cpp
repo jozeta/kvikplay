@@ -35,7 +35,7 @@ static QByteArray readFile(const QString& path) {
 
 // Runs the install helper on fake apps inside root (never on /Applications). The launcher
 // is a fake that records its arguments instead of opening anything. Returns the exit code.
-static int runInstallHelper(const QString& root, const QString& oldApp, const QString& newApp,
+[[maybe_unused]] static int runInstallHelper(const QString& root, const QString& oldApp, const QString& newApp,
                             const QString& work) {
     const QString launcher = root + QStringLiteral("/launcher.sh");
     writeFile(launcher, QByteArrayLiteral("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/launched\"\n"));
@@ -48,12 +48,12 @@ static int runInstallHelper(const QString& root, const QString& oldApp, const QS
     return p.exitCode();
 }
 
-static void makeFakeApp(const QString& app, const QByteArray& marker) {
+[[maybe_unused]] static void makeFakeApp(const QString& app, const QByteArray& marker) {
     CHECK(QDir().mkpath(app + QStringLiteral("/Contents")));
     CHECK(writeFile(app + QStringLiteral("/Contents/marker"), marker));
 }
 
-static void testInstallHelper() {
+[[maybe_unused]] static void testInstallHelper() {
     std::cout << "[TestUpdate] Install helper: success replaces the app and relaunches it..." << std::endl;
     {
         QTemporaryDir root;
@@ -239,7 +239,11 @@ int main(int argc, char* argv[]) {
     CHECK(teamIdentifierFromCodesign(QStringLiteral("TeamIdentifier=not set\n")).isEmpty());
 
     testVerificationHelpers();
+#ifdef Q_OS_MACOS
+    // The install helper is a /bin/sh script using /usr/bin/ditto; it only runs on macOS
+    // (Windows opens the release page instead).
     testInstallHelper();
+#endif
 
     std::cout << "[TestUpdate] All tests passed!" << std::endl;
     return 0;
