@@ -2,7 +2,7 @@
 
 > A fast, lightweight, frameless video and audio player for macOS and Windows.
 
-**Version 1.3.2** · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Download](https://github.com/jozeta/kvikplay/releases/latest)
+**Version 1.4.0** · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Download](https://github.com/jozeta/kvikplay/releases/latest)
 
 Kvikplay is for people who want a video to open instantly and then get out of the way. There is no
 title bar, toolbar or playlist: the video fills a rounded, borderless window that keeps the video's
@@ -47,6 +47,18 @@ decoding and HDR tone mapping. The interface is Qt 6.
 ---
 
 ## What's new
+
+### 1.4.0 (2026-12-27)
+
+- **When a video ends:** play the next file (as before) or stop, in Settings.
+- **Loop** the current video with `L`.
+- **Audio delay** with `Shift+Z` / `Shift+X`, and an Audio Timing menu.
+- **Subtitle look:** larger or smaller, higher or lower, and a background box.
+- **Volume up to 150 %** (shown in amber above 100 %) and a **night mode** that tames loud peaks.
+- **`?`** shows the shortcuts.
+- The next file in the folder is read ahead near the end, so it starts quickly from slow drives.
+- macOS: toggling fullscreen quickly several times no longer loses the window size,
+  picture-in-picture placement or always-on-top.
 
 ### 1.3.2 (2026-12-26)
 

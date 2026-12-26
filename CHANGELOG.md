@@ -4,6 +4,8 @@ All notable changes to Kvikplay. Newest first. Versions follow [semantic version
 
 ## Unreleased
 
+## 1.4.0 — 2026-12-27
+
 ### Added
 - **When a video ends:** a setting (menu → Settings → When a Video Ends) to play the next file in
   the folder (the default, as before) or stop on the last frame.
