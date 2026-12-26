@@ -112,6 +112,7 @@ private:
     // setGeometry, remembered while a fullscreen exit animates (macOS) so it can be applied
     // again when the animation ends.
     void setWindowGeometry(const QRect& rect);
+    QPoint fitCenter() const;
     void applyPiPGeometry();
     void fitAndPositionWindow(const QSize& targetSize, const QPoint& preferredCenter);
     void launchNewWindow(const QString& filePath);
@@ -162,6 +163,7 @@ private:
     std::optional<VideoSize> m_fittedVideoSize; // the video the normal window was sized for
     bool m_exitAnimating{false};    // a native fullscreen exit animation is running
     QRect m_geometryAfterExit;      // the last geometry set meanwhile, applied when it ends
+    quint64 m_exitCount{0};         // numbers each exit, for its fallback timer
     bool m_wasActiveOnRightPress{false};
     bool m_rightClickMenuShown{false};
     bool m_draggingWindow{false};

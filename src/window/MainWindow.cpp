@@ -628,7 +628,7 @@ void MainWindow::fitWindowToVideo(const VideoSize& video) {
     QSize maxBounds = scr ? scr->availableGeometry().size() : QSize(1920, 1080);
 
     QSize newSize = m_aspectManager.calculateInitialWindowSize(video.displayWidth, video.displayHeight, maxBounds);
-    fitAndPositionWindow(newSize, geometry().center());
+    fitAndPositionWindow(newSize, fitCenter());
     m_fittedVideoSize = video;
 }
 
@@ -725,7 +725,10 @@ void MainWindow::exitFullscreen(bool refit) {
         // fullscreen-exit observer). If no notification comes, stop waiting after 3 s.
         m_exitAnimating = true;
         m_geometryAfterExit = QRect();
-        QTimer::singleShot(3000, this, [this]() { m_exitAnimating = false; });
+        const quint64 exit = ++m_exitCount; // only this exit's timer may end its wait
+        QTimer::singleShot(3000, this, [this, exit]() {
+            if (exit == m_exitCount) m_exitAnimating = false;
+        });
     }
     m_overlay->setFullscreen(false);
     showNormal();
@@ -741,6 +744,13 @@ void MainWindow::exitFullscreen(bool refit) {
     }
     m_osdTimer->start(5000);
     updateRendererGeometry();
+}
+
+QPoint MainWindow::fitCenter() const {
+    // During a fullscreen exit animation geometry() may still be the fullscreen frame: centre
+    // on the geometry we have just set instead.
+    return (m_exitAnimating && m_geometryAfterExit.isValid()) ? m_geometryAfterExit.center()
+                                                              : geometry().center();
 }
 
 void MainWindow::setWindowGeometry(const QRect& rect) {
@@ -781,7 +791,7 @@ void MainWindow::applyWindowScale(double scale) {
     int targetW = static_cast<int>(std::round(dw * scale));
     int targetH = static_cast<int>(std::round(dh * scale));
 
-    fitAndPositionWindow(QSize(targetW, targetH), geometry().center());
+    fitAndPositionWindow(QSize(targetW, targetH), fitCenter());
 
     m_overlay->showOsd(QStringLiteral("Size: %1%").arg(static_cast<int>(scale * 100)));
     m_overlay->showOverlay();
