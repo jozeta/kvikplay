@@ -1,5 +1,6 @@
 #include "TestCheck.h"
 #include <QApplication>
+#include <QThread>
 #include <QWidget>
 #include <iostream>
 #include "platform/macos/MacOSIntegration.h"
@@ -82,19 +83,27 @@ int main(int argc, char* argv[]) {
         CHECK(exited == 1);
         post(NSWindowDidExitFullScreenNotification);
         CHECK(exited == 2);
-        // An exit that never reported its end (a failed exit) must not block later ones:
-        // a completed enter means no exit is still running.
+        // A re-enter in between doesn't end the wait for the second exit either.
         post(NSWindowWillExitFullScreenNotification);
         post(NSWindowDidEnterFullScreenNotification);
         post(NSWindowWillExitFullScreenNotification);
         post(NSWindowDidExitFullScreenNotification);
+        CHECK(exited == 2);
+        post(NSWindowDidExitFullScreenNotification);
         CHECK(exited == 3);
+        // An exit that never reported its end (a failed exit) must not block later ones:
+        // one unfinished for longer than any animation is no longer waited for.
+        post(NSWindowWillExitFullScreenNotification);
+        QThread::msleep(1600);
+        post(NSWindowWillExitFullScreenNotification);
+        post(NSWindowDidExitFullScreenNotification);
+        CHECK(exited == 4);
         // After the integration is gone, a late notification must not call back.
         delete fsPlatform;
         [[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidExitFullScreenNotification
                                                             object:view.window];
         QApplication::processEvents();
-        CHECK(exited == 3);
+        CHECK(exited == 4);
     }
 
     std::cout << "[TestHoverTracking] All tests passed!" << std::endl;

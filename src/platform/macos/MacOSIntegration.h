@@ -33,8 +33,8 @@ private:
     void* m_activationObserver{nullptr}; // id<NSObject> from NSNotificationCenter, retained
     void* m_fullscreenExitObserver{nullptr}; // id<NSObject> from NSNotificationCenter, retained
     void* m_fullscreenWillExitObserver{nullptr}; // id<NSObject> from NSNotificationCenter, retained
-    void* m_fullscreenDidEnterObserver{nullptr}; // id<NSObject> from NSNotificationCenter, retained
     int m_exitsInFlight{0};              // exit animations AppKit has begun and not yet ended
+    double m_lastWillExitTime{0};        // when the last one began (seconds, NSDate reference)
     void removeFullscreenExitObservers();
     void* m_hoverTarget{nullptr};        // KvikplayHoverTarget, retained
     void* m_hoverArea{nullptr};          // NSTrackingArea, retained

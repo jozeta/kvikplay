@@ -226,8 +226,7 @@ void MacOSIntegration::installActivationObserver(QWidget* widget, std::function<
 }
 
 void MacOSIntegration::removeFullscreenExitObservers() {
-    for (void** slot : {&m_fullscreenWillExitObserver, &m_fullscreenExitObserver,
-                        &m_fullscreenDidEnterObserver}) {
+    for (void** slot : {&m_fullscreenWillExitObserver, &m_fullscreenExitObserver}) {
         if (!*slot) continue;
         id token = (id)*slot;
         [[NSNotificationCenter defaultCenter] removeObserver:token];
@@ -247,6 +246,7 @@ void MacOSIntegration::installFullscreenExitObserver(QWidget* widget, std::funct
     removeFullscreenExitObservers();
     m_exitsInFlight = 0;
     int* inFlight = &m_exitsInFlight;
+    double* lastWill = &m_lastWillExitTime;
 
     // AppKit posts "will exit" and "did exit" for every exit animation it runs. Exiting,
     // re-entering and exiting again can overlap two of them: report only the end of the
@@ -256,6 +256,11 @@ void MacOSIntegration::installFullscreenExitObserver(QWidget* widget, std::funct
                                        object:window
                                         queue:[NSOperationQueue mainQueue]
                                    usingBlock:^(NSNotification* /*note*/) {
+        // A failed exit posts "will" but never "did". An exit still unfinished after longer
+        // than any exit animation takes is no longer waited for, so it can't block this one.
+        const double now = [NSDate timeIntervalSinceReferenceDate];
+        if (*inFlight > 0 && now - *lastWill > 1.5) *inFlight = 0;
+        *lastWill = now;
         ++*inFlight;
     }];
     id didToken = [center addObserverForName:NSWindowDidExitFullScreenNotification
@@ -267,15 +272,6 @@ void MacOSIntegration::installFullscreenExitObserver(QWidget* widget, std::funct
             onExited();
         }
     }];
-    // A failed exit posts "will" but no "did". Once an enter has completed, no exit can
-    // still be running: start counting afresh, so later exits are reported again.
-    id enterToken = [center addObserverForName:NSWindowDidEnterFullScreenNotification
-                                        object:window
-                                         queue:[NSOperationQueue mainQueue]
-                                    usingBlock:^(NSNotification* /*note*/) {
-        *inFlight = 0;
-    }];
-    m_fullscreenDidEnterObserver = (void*)[enterToken retain];
     m_fullscreenWillExitObserver = (void*)[willToken retain];
     m_fullscreenExitObserver = (void*)[didToken retain];
 }
