@@ -687,6 +687,11 @@ void MpvController::setLoopFile(bool loop) {
     if (!m_mpv) return;
     m_loopFile = loop;
     setPropertyStringAsync("loop-file", loop ? QByteArray("inf") : QByteArray("no"));
+    // At the end (keep-open holds the last frame), looping alone would not restart it.
+    if (loop && m_state == PlaybackState::Ended) {
+        seekAbsolute(0);
+        play();
+    }
 }
 
 void MpvController::setSubtitleScale(double scale) {

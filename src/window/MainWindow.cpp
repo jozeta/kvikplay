@@ -565,9 +565,12 @@ void MainWindow::onPositionChanged(double seconds) {
     if (shouldStartReadAhead(seconds, m_player->duration(), m_readAheadStarted,
                              SettingsManager::instance().endOfFileAction(), m_player->isLoopingFile())) {
         m_readAheadStarted = true;
-        // Cached by FolderIndex since the file was opened: no folder scan here.
-        const QString next = m_currentFilePath.isEmpty() ? QString() : m_folderIndex.next(m_currentFilePath);
-        if (!next.isEmpty()) m_readAhead.start(next);
+        // Finding the next file may rescan the folder (it changed since it was listed), so
+        // it happens on the read-ahead worker, never here on the GUI thread. FolderIndex is
+        // thread safe, and m_readAhead is destroyed (and waits) before m_folderIndex.
+        if (!m_currentFilePath.isEmpty()) {
+            m_readAhead.start([this, current = m_currentFilePath] { return m_folderIndex.next(current); });
+        }
     }
 
     qint64 nowMs = QDateTime::currentMSecsSinceEpoch();

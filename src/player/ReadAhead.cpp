@@ -1,21 +1,29 @@
 #include "ReadAhead.h"
 #include <QFile>
-#include <QThreadPool>
 #include <vector>
 
 namespace kvikplay {
 
+ReadAhead::ReadAhead() {
+    m_pool.setMaxThreadCount(1);
+}
+
 ReadAhead::~ReadAhead() {
-    cancel();
+    cancel(); // m_pool's destructor then waits for the worker to notice
 }
 
 void ReadAhead::start(const QString& path) {
+    start([path] { return path; });
+}
+
+void ReadAhead::start(std::function<QString()> resolvePath) {
     cancel();
     auto job = std::make_shared<Job>();
     m_job = job;
-    QThreadPool::globalInstance()->start([job, path] {
+    m_pool.start([job, resolvePath = std::move(resolvePath)] {
+        const QString path = job->cancelled.load() ? QString() : resolvePath();
         QFile file(path);
-        if (file.open(QIODevice::ReadOnly)) {
+        if (!path.isEmpty() && file.open(QIODevice::ReadOnly)) {
             std::vector<char> buffer(static_cast<size_t>(kChunkBytes));
             qint64 total = 0;
             while (total < kMaxBytes && !job->cancelled.load()) {

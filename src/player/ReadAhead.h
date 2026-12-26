@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QString>
+#include <QThreadPool>
 #include <atomic>
+#include <functional>
 #include <memory>
 
 namespace kvikplay {
@@ -14,13 +16,16 @@ public:
     static constexpr qint64 kMaxBytes = 16 * 1024 * 1024;
     static constexpr qint64 kChunkBytes = 1024 * 1024;
 
-    ReadAhead() = default;
+    ReadAhead();
     ~ReadAhead();
     ReadAhead(const ReadAhead&) = delete;
     ReadAhead& operator=(const ReadAhead&) = delete;
 
     // Starts reading `path`; cancels a read that is still running.
     void start(const QString& path);
+    // Same, with the path found on the worker (finding it may touch the disk). An empty
+    // path reads nothing. `resolvePath` must stay valid until this object is destroyed.
+    void start(std::function<QString()> resolvePath);
     // Stops the running read at the next chunk. Never blocks.
     void cancel();
 
@@ -36,6 +41,9 @@ private:
         std::atomic<qint64> bytesRead{0};
     };
     std::shared_ptr<Job> m_job;
+    // Declared last so it is destroyed first: ~QThreadPool waits for a running read, so a
+    // resolver that uses the owner's members never outlives them.
+    QThreadPool m_pool;
 };
 
 } // namespace kvikplay

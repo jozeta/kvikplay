@@ -3,6 +3,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QThread>
+#include <atomic>
 #include <iostream>
 #include "player/ReadAhead.h"
 
@@ -55,6 +56,19 @@ int main(int argc, char* argv[]) {
     r.cancel();
     CHECK(waitIdle(r));
     CHECK(r.lastBytesRead() <= ReadAhead::kMaxBytes);
+
+    std::cout << "[TestReadAhead] The path is looked up on the worker, not the caller's thread..." << std::endl;
+    {
+        std::atomic<bool> onCaller{true};
+        QThread* caller = QThread::currentThread();
+        r.start([&]() { onCaller = QThread::currentThread() == caller; return big; });
+        CHECK(waitIdle(r));
+        CHECK(!onCaller.load());
+        CHECK(r.lastBytesRead() == ReadAhead::kMaxBytes);
+        r.start([]() { return QString(); });   // no next file
+        CHECK(waitIdle(r));
+        CHECK(r.lastBytesRead() == 0);
+    }
 
     std::cout << "[TestReadAhead] Destroying while running is safe..." << std::endl;
     {

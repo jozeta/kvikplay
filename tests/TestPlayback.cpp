@@ -430,6 +430,16 @@ int main(int argc, char* argv[]) {
         CHECK(waitFor(app, [&] { return prop("sub-border-style") == QStringLiteral("outline-and-shadow"); }, 2000));
     }
 
+    // Turning loop on after the video has ended (When a Video Ends: Stop) plays it again.
+    std::cout << "[TestPlayback] Testing loop switched on at the end..." << std::endl;
+    player.openMedia(findTestMedia(QStringLiteral("test_media/test_16_9.mp4")));
+    CHECK(waitFor(app, [&] { return player.state() == PlaybackState::Playing && player.duration() > 1.0; }));
+    player.seekAbsolute(player.duration() - 0.3, true);
+    CHECK(waitFor(app, [&] { return player.state() == PlaybackState::Ended; }));
+    player.setLoopFile(true);
+    CHECK(waitFor(app, [&] { return player.state() == PlaybackState::Playing && player.position() < 1.5; }, 3000));
+    player.setLoopFile(false);
+
     std::cout << "[TestPlayback] All playback tests passed successfully!" << std::endl;
     return 0;
 }
