@@ -284,7 +284,9 @@ bool MainWindow::initialize(bool cascade) {
         m_platform->installFullscreenExitObserver(this, [this]() {
             // The native exit animation has ended and may have put the pre-fullscreen frame
             // and window level back: apply the last geometry we chose since, and the level.
-            if (!m_exitAnimating) return;
+            // One notification per animated exit: only the last pending one re-applies.
+            if (m_pendingExitNotifications > 0) --m_pendingExitNotifications;
+            if (!m_exitAnimating || m_pendingExitNotifications > 0) return;
             m_exitAnimating = false;
             if (m_isFullscreen) return;
             if (m_geometryAfterExit.isValid()) setGeometry(m_geometryAfterExit);
@@ -725,9 +727,12 @@ void MainWindow::exitFullscreen(bool refit) {
         // fullscreen-exit observer). If no notification comes, stop waiting after 3 s.
         m_exitAnimating = true;
         m_geometryAfterExit = QRect();
+        ++m_pendingExitNotifications;
         const quint64 exit = ++m_exitCount; // only this exit's timer may end its wait
         QTimer::singleShot(3000, this, [this, exit]() {
-            if (exit == m_exitCount) m_exitAnimating = false;
+            if (exit != m_exitCount) return;
+            m_exitAnimating = false;
+            m_pendingExitNotifications = 0;
         });
     }
     m_overlay->setFullscreen(false);
@@ -749,8 +754,11 @@ void MainWindow::exitFullscreen(bool refit) {
 QPoint MainWindow::fitCenter() const {
     // During a fullscreen exit animation geometry() may still be the fullscreen frame: centre
     // on the geometry we have just set instead.
-    return (m_exitAnimating && m_geometryAfterExit.isValid()) ? m_geometryAfterExit.center()
-                                                              : geometry().center();
+    if (m_exitAnimating) {
+        if (m_geometryAfterExit.isValid()) return m_geometryAfterExit.center();
+        if (m_normalGeometry.isValid()) return m_normalGeometry.center();
+    }
+    return geometry().center();
 }
 
 void MainWindow::setWindowGeometry(const QRect& rect) {
