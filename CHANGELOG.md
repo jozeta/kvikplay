@@ -4,6 +4,10 @@ All notable changes to Kvikplay. Newest first. Versions follow [semantic version
 
 ## Unreleased
 
+### Fixed
+- macOS: leaving, re-entering and leaving fullscreen again within one animation no longer
+  loses the new window size, picture-in-picture placement or always-on-top.
+
 ## 1.3.2 — 2026-12-26
 
 ### Fixed

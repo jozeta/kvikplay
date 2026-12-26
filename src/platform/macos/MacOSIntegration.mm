@@ -41,12 +41,7 @@ namespace kvikplay {
 MacOSIntegration::MacOSIntegration() = default;
 
 MacOSIntegration::~MacOSIntegration() {
-    if (m_fullscreenExitObserver) {
-        id token = (id)m_fullscreenExitObserver;
-        [[NSNotificationCenter defaultCenter] removeObserver:token];
-        [token release];
-        m_fullscreenExitObserver = nullptr;
-    }
+    removeFullscreenExitObservers();
     if (m_activationObserver) {
         id token = (id)m_activationObserver;
         [[NSNotificationCenter defaultCenter] removeObserver:token];
@@ -230,6 +225,17 @@ void MacOSIntegration::installActivationObserver(QWidget* widget, std::function<
     m_activationObserver = (void*)[token retain];
 }
 
+void MacOSIntegration::removeFullscreenExitObservers() {
+    for (void** slot : {&m_fullscreenWillExitObserver, &m_fullscreenExitObserver,
+                        &m_fullscreenDidEnterObserver}) {
+        if (!*slot) continue;
+        id token = (id)*slot;
+        [[NSNotificationCenter defaultCenter] removeObserver:token];
+        [token release];
+        *slot = nullptr;
+    }
+}
+
 void MacOSIntegration::installFullscreenExitObserver(QWidget* widget, std::function<void()> onExited) {
     if (!widget) return;
     NSView* view = (__bridge NSView*)(void*)widget->winId();
@@ -237,21 +243,41 @@ void MacOSIntegration::installFullscreenExitObserver(QWidget* widget, std::funct
     if (!window) return;
 
     // Replaced, and removed again in the destructor, like the activation observer: a late
-    // notification can never call into a destroyed MainWindow.
-    if (m_fullscreenExitObserver) {
-        id old = (id)m_fullscreenExitObserver;
-        [[NSNotificationCenter defaultCenter] removeObserver:old];
-        [old release];
-    }
-    id token = [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowDidExitFullScreenNotification
-                                                      object:window
-                                                       queue:[NSOperationQueue mainQueue]
-                                                  usingBlock:^(NSNotification* /*note*/) {
-        if (onExited) {
+    // notification can never call into a destroyed MainWindow (nor touch m_exitsInFlight).
+    removeFullscreenExitObservers();
+    m_exitsInFlight = 0;
+    int* inFlight = &m_exitsInFlight;
+
+    // AppKit posts "will exit" and "did exit" for every exit animation it runs. Exiting,
+    // re-entering and exiting again can overlap two of them: report only the end of the
+    // last one, so the first one's late "did exit" doesn't cut the second one short.
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    id willToken = [center addObserverForName:NSWindowWillExitFullScreenNotification
+                                       object:window
+                                        queue:[NSOperationQueue mainQueue]
+                                   usingBlock:^(NSNotification* /*note*/) {
+        ++*inFlight;
+    }];
+    id didToken = [center addObserverForName:NSWindowDidExitFullScreenNotification
+                                      object:window
+                                       queue:[NSOperationQueue mainQueue]
+                                  usingBlock:^(NSNotification* /*note*/) {
+        if (*inFlight > 0) --*inFlight;
+        if (*inFlight == 0 && onExited) {
             onExited();
         }
     }];
-    m_fullscreenExitObserver = (void*)[token retain];
+    // A failed exit posts "will" but no "did". Once an enter has completed, no exit can
+    // still be running: start counting afresh, so later exits are reported again.
+    id enterToken = [center addObserverForName:NSWindowDidEnterFullScreenNotification
+                                        object:window
+                                         queue:[NSOperationQueue mainQueue]
+                                    usingBlock:^(NSNotification* /*note*/) {
+        *inFlight = 0;
+    }];
+    m_fullscreenDidEnterObserver = (void*)[enterToken retain];
+    m_fullscreenWillExitObserver = (void*)[willToken retain];
+    m_fullscreenExitObserver = (void*)[didToken retain];
 }
 
 void MacOSIntegration::setAlwaysOnTop(QWidget* widget, bool top) {

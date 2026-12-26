@@ -70,12 +70,31 @@ int main(int argc, char* argv[]) {
                                                             object:otherWindow];
         QApplication::processEvents();
         CHECK(exited == 1);
+        // Exit, re-enter and exit again within one animation: the first exit's late
+        // "did exit" must not count while the second exit is still animating.
+        auto post = [&](NSNotificationName name) {
+            [[NSNotificationCenter defaultCenter] postNotificationName:name object:view.window];
+            QApplication::processEvents();
+        };
+        post(NSWindowWillExitFullScreenNotification);
+        post(NSWindowWillExitFullScreenNotification);
+        post(NSWindowDidExitFullScreenNotification);
+        CHECK(exited == 1);
+        post(NSWindowDidExitFullScreenNotification);
+        CHECK(exited == 2);
+        // An exit that never reported its end (a failed exit) must not block later ones:
+        // a completed enter means no exit is still running.
+        post(NSWindowWillExitFullScreenNotification);
+        post(NSWindowDidEnterFullScreenNotification);
+        post(NSWindowWillExitFullScreenNotification);
+        post(NSWindowDidExitFullScreenNotification);
+        CHECK(exited == 3);
         // After the integration is gone, a late notification must not call back.
         delete fsPlatform;
         [[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidExitFullScreenNotification
                                                             object:view.window];
         QApplication::processEvents();
-        CHECK(exited == 1);
+        CHECK(exited == 3);
     }
 
     std::cout << "[TestHoverTracking] All tests passed!" << std::endl;

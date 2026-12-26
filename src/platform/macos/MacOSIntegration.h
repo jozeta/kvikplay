@@ -32,6 +32,10 @@ private:
     // Objective-C objects kept as opaque pointers (this header is also read by C++).
     void* m_activationObserver{nullptr}; // id<NSObject> from NSNotificationCenter, retained
     void* m_fullscreenExitObserver{nullptr}; // id<NSObject> from NSNotificationCenter, retained
+    void* m_fullscreenWillExitObserver{nullptr}; // id<NSObject> from NSNotificationCenter, retained
+    void* m_fullscreenDidEnterObserver{nullptr}; // id<NSObject> from NSNotificationCenter, retained
+    int m_exitsInFlight{0};              // exit animations AppKit has begun and not yet ended
+    void removeFullscreenExitObservers();
     void* m_hoverTarget{nullptr};        // KvikplayHoverTarget, retained
     void* m_hoverArea{nullptr};          // NSTrackingArea, retained
     void* m_hoverView{nullptr};          // NSView the area belongs to, retained

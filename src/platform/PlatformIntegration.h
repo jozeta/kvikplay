@@ -61,7 +61,8 @@ public:
 
     // Leaving fullscreen: on macOS the native exit animates and puts the old frame back when
     // it ends, so a size set right after showNormal() can be undone. The observer is called
-    // once the exit has finished. Elsewhere the exit is immediate and nothing is observed.
+    // once the exit has finished (the last one, when exit animations overlap). Elsewhere the
+    // exit is immediate and nothing is observed.
     virtual bool fullscreenExitIsAnimated() const { return false; }
     virtual void installFullscreenExitObserver(QWidget* widget, std::function<void()> onExited) {
         (void)widget;

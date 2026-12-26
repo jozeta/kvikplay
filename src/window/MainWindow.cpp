@@ -284,9 +284,8 @@ bool MainWindow::initialize(bool cascade) {
         m_platform->installFullscreenExitObserver(this, [this]() {
             // The native exit animation has ended and may have put the pre-fullscreen frame
             // and window level back: apply the last geometry we chose since, and the level.
-            // The notification ends the waiting period. (Known limit: exiting, re-entering
-            // and exiting again within one animation can let the first exit's notification
-            // re-apply early.)
+            // This ends the waiting period (the platform reports only the end of the last
+            // of overlapping exit animations).
             if (!m_exitAnimating) return;
             m_exitAnimating = false;
             if (m_isFullscreen) return;
