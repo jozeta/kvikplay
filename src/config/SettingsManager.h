@@ -9,6 +9,9 @@
 
 namespace kvikplay {
 
+// What happens when a video plays to its end.
+enum class EndOfFileAction { Next, Stop };
+
 class SettingsManager : public QObject {
     Q_OBJECT
 
@@ -71,6 +74,25 @@ public:
     bool checkForUpdates() const { return m_checkForUpdates; }
     void setCheckForUpdates(bool check) { m_checkForUpdates = check; }
 
+    // When a video ends: play the next file in the folder (default) or stop on the last frame.
+    EndOfFileAction endOfFileAction() const { return m_endOfFileAction; }
+    void setEndOfFileAction(EndOfFileAction action) { m_endOfFileAction = action; }
+
+    // Subtitle look: size (mpv sub-scale, 0.5-2.0), height (mpv sub-pos, 50-100, 100 = the
+    // bottom) and an opaque box behind the text.
+    double subtitleScale() const { return m_subtitleScale; }
+    void setSubtitleScale(double scale);
+    int subtitlePosition() const { return m_subtitlePosition; }
+    void setSubtitlePosition(int position);
+    bool subtitleBackground() const { return m_subtitleBackground; }
+    void setSubtitleBackground(bool on) { m_subtitleBackground = on; }
+
+    // Night mode: a compressor that tames loud peaks.
+    bool nightMode() const { return m_nightMode; }
+    void setNightMode(bool on);
+
+    static constexpr int kMaxVolume = 150;
+
     QStringList associatedExtensions() const { return m_associatedExtensions; }
     void setAssociatedExtensions(const QStringList& extensions);
 
@@ -80,6 +102,7 @@ signals:
     void muteChanged(bool muted);
     void reverseTrackpadScrubbingChanged(bool reverse);
     void dialogueBoostChanged(bool boost);
+    void nightModeChanged(bool on);
     void recentFilesChanged();
 
 private:
@@ -97,6 +120,11 @@ private:
     bool m_reverseTrackpadScrubbing{false};
     bool m_dialogueBoost{false};
     bool m_externalOpenInNewWindow{false};
+    EndOfFileAction m_endOfFileAction{EndOfFileAction::Next};
+    double m_subtitleScale{1.0};
+    int m_subtitlePosition{100};
+    bool m_subtitleBackground{false};
+    bool m_nightMode{false};
     bool m_checkForUpdates{true};
     QStringList m_recentFiles;
     // Oldest first; capped at kMaxResumePositions (least recently saved is dropped).

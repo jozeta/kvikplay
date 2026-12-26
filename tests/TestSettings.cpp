@@ -1,7 +1,9 @@
 #include "TestCheck.h"
+#include <cmath>
 #include <iostream>
 #include <QCoreApplication>
 #include "config/SettingsManager.h"
+#include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
 
@@ -39,6 +41,65 @@ int main(int argc, char* argv[]) {
     settings.load();
     CHECK(settings.checkForUpdates() == false);
     settings.setCheckForUpdates(true);
+
+    // 1.4.0: end-of-video action, subtitle look, night mode, volume up to 150.
+    std::cout << "[TestSettings] Checking playback, subtitle and audio settings..." << std::endl;
+    CHECK(settings.endOfFileAction() == EndOfFileAction::Next);
+    CHECK(settings.subtitleScale() == 1.0);
+    CHECK(settings.subtitlePosition() == 100);
+    CHECK(settings.subtitleBackground() == false);
+    CHECK(settings.nightMode() == false);
+    settings.setEndOfFileAction(EndOfFileAction::Stop);
+    settings.setSubtitleScale(1.3);
+    settings.setSubtitlePosition(85);
+    settings.setSubtitleBackground(true);
+    settings.setNightMode(true);
+    settings.setVolume(140);
+    CHECK(settings.volume() == 140);
+    settings.save();
+    settings.setEndOfFileAction(EndOfFileAction::Next);
+    settings.setSubtitleScale(1.0);
+    settings.setSubtitlePosition(100);
+    settings.setSubtitleBackground(false);
+    settings.setNightMode(false);
+    settings.setVolume(100);
+    settings.load();
+    CHECK(settings.endOfFileAction() == EndOfFileAction::Stop);
+    CHECK(std::abs(settings.subtitleScale() - 1.3) < 1e-9);
+    CHECK(settings.subtitlePosition() == 85);
+    CHECK(settings.subtitleBackground() == true);
+    CHECK(settings.nightMode() == true);
+    CHECK(settings.volume() == 140);
+    // Out of range values are clamped.
+    settings.setSubtitleScale(9.0);
+    CHECK(settings.subtitleScale() == 2.0);
+    settings.setSubtitleScale(0.1);
+    CHECK(settings.subtitleScale() == 0.5);
+    settings.setSubtitlePosition(-3);
+    CHECK(settings.subtitlePosition() == 50);
+    settings.setSubtitlePosition(400);
+    CHECK(settings.subtitlePosition() == 100);
+    settings.setVolume(400);
+    CHECK(settings.volume() == 150);
+    // A hand-edited config.json with bad values keeps sane ones.
+    {
+        QFile f(tmp.path() + QStringLiteral("/config.json"));
+        CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(R"({"endOfFileAction":"bogus","subtitleScale":9,"subtitlePosition":-3,"volume":400})");
+        f.close();
+        settings.setEndOfFileAction(EndOfFileAction::Stop);
+        settings.load();
+        CHECK(settings.endOfFileAction() == EndOfFileAction::Next);
+        CHECK(settings.subtitleScale() == 2.0);
+        CHECK(settings.subtitlePosition() == 50);
+        CHECK(settings.volume() == 150);
+    }
+    settings.setEndOfFileAction(EndOfFileAction::Next);
+    settings.setSubtitleScale(1.0);
+    settings.setSubtitlePosition(100);
+    settings.setSubtitleBackground(false);
+    settings.setNightMode(false);
+    settings.save();
 
     // Item 11: a recent file that no longer exists can be dropped from the list.
     settings.clearRecentFiles();

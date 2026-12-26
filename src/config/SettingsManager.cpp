@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <algorithm>
+#include <cmath>
 
 namespace kvikplay {
 
@@ -67,7 +68,7 @@ void SettingsManager::load() {
     }
 
     if (obj.contains(QStringLiteral("volume"))) {
-        m_volume = std::clamp(obj[QStringLiteral("volume")].toInt(100), 0, 100);
+        m_volume = std::clamp(obj[QStringLiteral("volume")].toInt(100), 0, kMaxVolume);
     }
 
     if (obj.contains(QStringLiteral("muted"))) {
@@ -95,6 +96,24 @@ void SettingsManager::load() {
 
     if (obj.contains(QStringLiteral("dialogueBoost"))) {
         m_dialogueBoost = obj[QStringLiteral("dialogueBoost")].toBool(false);
+    }
+
+    if (obj.contains(QStringLiteral("nightMode"))) {
+        m_nightMode = obj[QStringLiteral("nightMode")].toBool(false);
+    }
+
+    // Unknown values fall back to the default (play the next file).
+    m_endOfFileAction = obj[QStringLiteral("endOfFileAction")].toString() == QStringLiteral("stop")
+                            ? EndOfFileAction::Stop : EndOfFileAction::Next;
+
+    if (obj.contains(QStringLiteral("subtitleScale"))) {
+        setSubtitleScale(obj[QStringLiteral("subtitleScale")].toDouble(1.0));
+    }
+    if (obj.contains(QStringLiteral("subtitlePosition"))) {
+        setSubtitlePosition(obj[QStringLiteral("subtitlePosition")].toInt(100));
+    }
+    if (obj.contains(QStringLiteral("subtitleBackground"))) {
+        m_subtitleBackground = obj[QStringLiteral("subtitleBackground")].toBool(false);
     }
 
     if (obj.contains(QStringLiteral("checkForUpdates"))) {
@@ -165,6 +184,11 @@ void SettingsManager::save() const {
     obj[QStringLiteral("reverseTrackpadScrubbing")] = m_reverseTrackpadScrubbing;
     obj[QStringLiteral("dialogueBoost")] = m_dialogueBoost;
     obj[QStringLiteral("checkForUpdates")] = m_checkForUpdates;
+    obj[QStringLiteral("nightMode")] = m_nightMode;
+    obj[QStringLiteral("endOfFileAction")] = m_endOfFileAction == EndOfFileAction::Stop ? QStringLiteral("stop") : QStringLiteral("next");
+    obj[QStringLiteral("subtitleScale")] = m_subtitleScale;
+    obj[QStringLiteral("subtitlePosition")] = m_subtitlePosition;
+    obj[QStringLiteral("subtitleBackground")] = m_subtitleBackground;
     obj[QStringLiteral("externalOpen")] = m_externalOpenInNewWindow ? QStringLiteral("newWindow") : QStringLiteral("replace");
 
     QJsonArray recArr;
@@ -203,7 +227,7 @@ void SettingsManager::setWindowPosition(const QPoint& pos) {
 }
 
 void SettingsManager::setVolume(int vol) {
-    int clamped = std::clamp(vol, 0, 100);
+    int clamped = std::clamp(vol, 0, kMaxVolume);
     if (m_volume != clamped) {
         m_volume = clamped;
         emit volumeChanged(m_volume);
@@ -289,6 +313,22 @@ void SettingsManager::setDialogueBoost(bool boost) {
         m_dialogueBoost = boost;
         emit dialogueBoostChanged(m_dialogueBoost);
     }
+}
+
+void SettingsManager::setNightMode(bool on) {
+    if (m_nightMode != on) {
+        m_nightMode = on;
+        emit nightModeChanged(m_nightMode);
+    }
+}
+
+void SettingsManager::setSubtitleScale(double scale) {
+    // NaN from a hand-edited file would pass clamp unchanged.
+    m_subtitleScale = std::isfinite(scale) ? std::clamp(scale, 0.5, 2.0) : 1.0;
+}
+
+void SettingsManager::setSubtitlePosition(int position) {
+    m_subtitlePosition = std::clamp(position, 50, 100);
 }
 
 void SettingsManager::setAssociatedExtensions(const QStringList& extensions) {
