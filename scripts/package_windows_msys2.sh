@@ -57,7 +57,7 @@ done | sort -u)
 for pkg in $pkgs; do
     pacman -Q "$pkg" >> "$notices"
     lic="/ucrt64/share/licenses/${pkg#mingw-w64-ucrt-x86_64-}"
-    if [ -d "$lic" ]; then cp -r "$lic" "$DIST/licenses/"; fi
+    if [ -d "$lic" ]; then cp -R "$lic" "$DIST/licenses/"; fi
 done
 cp "$SRC/LICENSE" "$DIST/LICENSE.txt"
 

@@ -12,7 +12,7 @@ set -euo pipefail
 
 APP="${1:-build-release/kvikplay.app}"
 PROFILE="${KVIKPLAY_NOTARY_PROFILE:-LadaNotary}"
-IDENTITY="${CODESIGN_IDENTITY:-$(security find-identity -v -p codesigning | grep -m1 'Developer ID Application:' | sed -E 's/.*"([^"]+)".*/\1/' || true)}"
+IDENTITY="${CODESIGN_IDENTITY:-$(grep -m1 'Developer ID Application:' <<<"$(security find-identity -v -p codesigning)" | sed -E 's/.*"([^"]+)".*/\1/' || true)}"
 
 if [[ ! -d "$APP" ]]; then
     echo "error: $APP not found; build it first" >&2
@@ -35,7 +35,8 @@ sign() {
 echo "==> Signing with: $IDENTITY"
 # Inside out: every loose Mach-O (dylibs, plugins), then each framework bundle, then the app.
 while IFS= read -r -d '' f; do
-    if file -b "$f" | grep -q "Mach-O"; then
+    # No pipe into grep -q: under pipefail, file could die of SIGPIPE and skip this one.
+    if [[ "$(file -b "$f")" == *Mach-O* ]]; then
         sign "$f"
     fi
 done < <(find "$APP/Contents/Frameworks" "$APP/Contents/PlugIns" -type f ! -path "*.framework/*" -print0)
