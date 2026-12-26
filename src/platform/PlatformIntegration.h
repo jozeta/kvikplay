@@ -59,6 +59,15 @@ public:
         (void)onHover;
     }
 
+    // Leaving fullscreen: on macOS the native exit animates and puts the old frame back when
+    // it ends, so a size set right after showNormal() can be undone. The observer is called
+    // once the exit has finished. Elsewhere the exit is immediate and nothing is observed.
+    virtual bool fullscreenExitIsAnimated() const { return false; }
+    virtual void installFullscreenExitObserver(QWidget* widget, std::function<void()> onExited) {
+        (void)widget;
+        (void)onExited;
+    }
+
     // Undo registerFileAssociations() for these extensions, where the OS allows it.
     virtual bool canUnregisterFileAssociations() const { return false; }
     virtual bool unregisterFileAssociations(const QStringList& extensions) {

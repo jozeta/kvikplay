@@ -4,6 +4,13 @@ All notable changes to Kvikplay. Newest first. Versions follow [semantic version
 
 ## Unreleased
 
+### Fixed
+- macOS: picture-in-picture entered from fullscreen, a window size chosen in fullscreen, and
+  the window's new shape after a file opened in fullscreen are applied again once the
+  fullscreen exit animation has ended (it could put the old size back).
+- Release script: a library could be left unsigned by a race in the Mach-O check
+  (`sign_notarize_macos.sh`); CI's ShellCheck is clean again.
+
 ## 1.3.1 — 2026-12-15
 
 ### Fixed

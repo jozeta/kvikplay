@@ -50,6 +50,34 @@ int main(int argc, char* argv[]) {
             }
         }
     }
+    // Leaving native fullscreen animates on macOS; the window is told when it has ended,
+    // so PiP or a reshape can be applied after the animation instead of being undone by it.
+    std::cout << "[TestHoverTracking] Fullscreen-exit notification reaches the window..." << std::endl;
+    {
+        int exited = 0;
+        auto* fsPlatform = new kvikplay::MacOSIntegration;
+        CHECK(fsPlatform->fullscreenExitIsAnimated());
+        fsPlatform->installFullscreenExitObserver(&w, [&exited] { ++exited; });
+        [[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidExitFullScreenNotification
+                                                            object:view.window];
+        QApplication::processEvents();
+        CHECK(exited == 1);
+        // Another window's notification is not ours.
+        QWidget other;
+        other.show();
+        NSWindow* otherWindow = ((__bridge NSView*)(void*)other.winId()).window;
+        [[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidExitFullScreenNotification
+                                                            object:otherWindow];
+        QApplication::processEvents();
+        CHECK(exited == 1);
+        // After the integration is gone, a late notification must not call back.
+        delete fsPlatform;
+        [[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidExitFullScreenNotification
+                                                            object:view.window];
+        QApplication::processEvents();
+        CHECK(exited == 1);
+    }
+
     std::cout << "[TestHoverTracking] All tests passed!" << std::endl;
     return 0;
 }

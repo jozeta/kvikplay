@@ -281,6 +281,12 @@ bool MainWindow::initialize(bool cascade) {
         m_platform->installActivationObserver(this, [this](bool activatedByMouse) {
             m_activation.activated(QDateTime::currentMSecsSinceEpoch(), activatedByMouse);
         });
+        m_platform->installFullscreenExitObserver(this, [this]() {
+            if (!m_afterFullscreenExit || m_isFullscreen) return;
+            auto action = std::move(m_afterFullscreenExit);
+            m_afterFullscreenExit = nullptr;
+            action();
+        });
         m_platform->installHoverObserver(this, [this]() {
             // Hover while the app is in the background: same as a mouse move.
             m_overlay->showOverlay();
@@ -666,7 +672,9 @@ void MainWindow::togglePictureInPicture() {
         m_prePiPAlwaysOnTop = m_isAlwaysOnTop;
         m_isPiP = true;
 
-        applyPiPGeometry();
+        applyAfterFullscreenExit([this]() {
+            if (m_isPiP && !m_isFullscreen) applyPiPGeometry();
+        });
         applyAlwaysOnTop(true);
 
         m_overlay->showOsd(QStringLiteral("Picture-in-Picture"));
@@ -720,11 +728,25 @@ void MainWindow::exitFullscreen(bool refit) {
         m_platform->setWindowRounded(this, true);
     }
     setCursor(Qt::ArrowCursor);
-    if (refit) {
-        refitAfterLeavingFullscreenOrPiP();
+    m_afterFullscreenExit = nullptr;
+    // A file opened in fullscreen only changed the aspect lock: give the normal window that
+    // video's shape. The target is captured now, so applying it again after the animation
+    // doesn't depend on "still needs a refit" (the first application already recorded it).
+    if (refit && !m_isPiP && needsRefitAfterLeaving(m_fittedVideoSize, m_lastVideoSize)) {
+        const VideoSize video = *m_lastVideoSize;
+        applyAfterFullscreenExit([this, video]() {
+            if (!m_isFullscreen && !m_isPiP) fitWindowToVideo(video);
+        });
     }
     m_osdTimer->start(5000);
     updateRendererGeometry();
+}
+
+void MainWindow::applyAfterFullscreenExit(std::function<void()> action) {
+    action();
+    if (m_platform && m_platform->fullscreenExitIsAnimated()) {
+        m_afterFullscreenExit = std::move(action);
+    }
 }
 
 void MainWindow::toggleFullscreen() {
@@ -746,7 +768,8 @@ void MainWindow::toggleFullscreen() {
 }
 
 void MainWindow::applyWindowScale(double scale) {
-    if (m_isFullscreen) {
+    const bool leftFullscreen = m_isFullscreen;
+    if (leftFullscreen) {
         toggleFullscreen();
     }
 
@@ -760,7 +783,14 @@ void MainWindow::applyWindowScale(double scale) {
     int targetW = static_cast<int>(std::round(dw * scale));
     int targetH = static_cast<int>(std::round(dh * scale));
 
-    fitAndPositionWindow(QSize(targetW, targetH), geometry().center());
+    const QSize target(targetW, targetH);
+    if (leftFullscreen) {
+        applyAfterFullscreenExit([this, target]() {
+            if (!m_isFullscreen && !m_isPiP) fitAndPositionWindow(target, geometry().center());
+        });
+    } else {
+        fitAndPositionWindow(target, geometry().center());
+    }
 
     m_overlay->showOsd(QStringLiteral("Size: %1%").arg(static_cast<int>(scale * 100)));
     m_overlay->showOverlay();

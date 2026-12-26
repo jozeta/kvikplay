@@ -41,6 +41,12 @@ namespace kvikplay {
 MacOSIntegration::MacOSIntegration() = default;
 
 MacOSIntegration::~MacOSIntegration() {
+    if (m_fullscreenExitObserver) {
+        id token = (id)m_fullscreenExitObserver;
+        [[NSNotificationCenter defaultCenter] removeObserver:token];
+        [token release];
+        m_fullscreenExitObserver = nullptr;
+    }
     if (m_activationObserver) {
         id token = (id)m_activationObserver;
         [[NSNotificationCenter defaultCenter] removeObserver:token];
@@ -222,6 +228,30 @@ void MacOSIntegration::installActivationObserver(QWidget* widget, std::function<
         }
     }];
     m_activationObserver = (void*)[token retain];
+}
+
+void MacOSIntegration::installFullscreenExitObserver(QWidget* widget, std::function<void()> onExited) {
+    if (!widget) return;
+    NSView* view = (__bridge NSView*)(void*)widget->winId();
+    NSWindow* window = view ? [view window] : nil;
+    if (!window) return;
+
+    // Replaced, and removed again in the destructor, like the activation observer: a late
+    // notification can never call into a destroyed MainWindow.
+    if (m_fullscreenExitObserver) {
+        id old = (id)m_fullscreenExitObserver;
+        [[NSNotificationCenter defaultCenter] removeObserver:old];
+        [old release];
+    }
+    id token = [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowDidExitFullScreenNotification
+                                                      object:window
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification* /*note*/) {
+        if (onExited) {
+            onExited();
+        }
+    }];
+    m_fullscreenExitObserver = (void*)[token retain];
 }
 
 void MacOSIntegration::setAlwaysOnTop(QWidget* widget, bool top) {
