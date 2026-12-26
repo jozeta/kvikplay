@@ -1,7 +1,5 @@
 # Playback, Audio and Subtitle Features Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Audio delay, end-of-video setting + loop, subtitle look, volume to 150 % + night mode, `?` for shortcuts, and read-ahead of the next file.
 
 **Architecture:** Pure decisions (filter chain, end-of-file, read-ahead trigger) go in a new
