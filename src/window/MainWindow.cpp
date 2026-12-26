@@ -653,6 +653,7 @@ void MainWindow::applyPiPGeometry() {
 void MainWindow::togglePictureInPicture() {
     if (m_isPiP) {
         m_isPiP = false;
+        m_afterFullscreenExit = nullptr;
         if (m_prePiPGeometry.isValid()) {
             setGeometry(m_prePiPGeometry);
         }
@@ -672,10 +673,12 @@ void MainWindow::togglePictureInPicture() {
         m_prePiPAlwaysOnTop = m_isAlwaysOnTop;
         m_isPiP = true;
 
+        // Size and level both again after an animated exit: AppKit may restore either.
         applyAfterFullscreenExit([this]() {
-            if (m_isPiP && !m_isFullscreen) applyPiPGeometry();
+            if (!m_isPiP || m_isFullscreen) return;
+            applyPiPGeometry();
+            applyAlwaysOnTop(true);
         });
-        applyAlwaysOnTop(true);
 
         m_overlay->showOsd(QStringLiteral("Picture-in-Picture"));
     }
@@ -786,7 +789,7 @@ void MainWindow::applyWindowScale(double scale) {
     const QSize target(targetW, targetH);
     if (leftFullscreen) {
         applyAfterFullscreenExit([this, target]() {
-            if (!m_isFullscreen && !m_isPiP) fitAndPositionWindow(target, geometry().center());
+            if (!m_isFullscreen) fitAndPositionWindow(target, geometry().center());
         });
     } else {
         fitAndPositionWindow(target, geometry().center());
@@ -798,6 +801,9 @@ void MainWindow::applyWindowScale(double scale) {
 }
 
 void MainWindow::fitAndPositionWindow(const QSize& targetSize, const QPoint& preferredCenter) {
+    // A newer size decision wins over one waiting for the fullscreen exit animation to end
+    // (a stored action that runs this has already been taken out before it runs).
+    m_afterFullscreenExit = nullptr;
     // The screen under the preferred centre first: before the window is shown,
     // screen() is always the primary one, which pulled a window saved on a second
     // monitor back onto the main screen.
@@ -1094,6 +1100,7 @@ void MainWindow::mousePressEvent(QMouseEvent* event) {
 
         Qt::Edges edges = hitTestEdges(event->pos());
         if (edges != Qt::Edges() && windowHandle()) {
+            m_afterFullscreenExit = nullptr; // the user's own resize/move wins
             windowHandle()->startSystemResize(edges);
             event->accept();
             return;
@@ -1140,6 +1147,7 @@ void MainWindow::mouseMoveEvent(QMouseEvent* event) {
             if ((event->pos() - m_pressPos).manhattanLength() > 6) {
                 m_draggingWindow = true;
                 if (windowHandle()) {
+                    m_afterFullscreenExit = nullptr; // the user's own resize/move wins
                     windowHandle()->startSystemMove();
                 }
             }
