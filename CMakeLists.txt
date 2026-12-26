@@ -80,6 +80,8 @@ set(KVIKPLAY_SOURCES
     src/player/ThumbnailWorker.cpp
     src/player/FolderIndex.h
     src/player/FolderIndex.cpp
+    src/player/PlaybackLogic.h
+    src/player/PlaybackLogic.cpp
     src/rendering/VideoRenderer.h
     src/rendering/VideoRenderer.cpp
     src/window/AspectRatioManager.h
@@ -285,6 +287,15 @@ add_executable(test_window_logic
 target_include_directories(test_window_logic PRIVATE src)
 target_link_libraries(test_window_logic PRIVATE Qt6::Widgets)
 add_test(NAME test_window_logic COMMAND test_window_logic)
+
+add_executable(test_playback_logic
+    tests/TestPlaybackLogic.cpp
+    src/player/PlaybackLogic.h
+    src/player/PlaybackLogic.cpp
+)
+target_include_directories(test_playback_logic PRIVATE src)
+target_link_libraries(test_playback_logic PRIVATE Qt6::Core)
+add_test(NAME test_playback_logic COMMAND test_playback_logic)
 
 add_executable(test_settings
     tests/TestSettings.cpp
