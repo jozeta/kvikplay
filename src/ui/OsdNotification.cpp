@@ -57,7 +57,7 @@ void OsdNotification::showMessage(const QString& text, int durationMs) {
 
 void OsdNotification::showLevel(int percent, bool muted, int durationMs) {
     m_mode = Mode::Level;
-    m_level = std::clamp(percent, 0, 100);
+    m_level = std::clamp(percent, 0, 150);
     m_muted = muted;
     setAccessibleDescription(muted ? QStringLiteral("Muted") : QStringLiteral("Volume %1%").arg(m_level));
     resize(kRing + 8, kRing + 8);
@@ -109,7 +109,12 @@ void OsdNotification::paintEvent(QPaintEvent* /*event*/) {
     p.drawEllipse(ring);
     if (!m_muted && m_level > 0) {
         p.setPen(QPen(Qt::white, 4, Qt::SolidLine, Qt::RoundCap));
-        p.drawArc(ring, 90 * 16, -static_cast<int>(360 * 16 * m_level / 100.0));
+        p.drawArc(ring, 90 * 16, -static_cast<int>(360 * 16 * std::min(m_level, 100) / 100.0));
+        if (m_level > 100) {
+            // Above 100 % (amplified): a second, amber lap over the full white ring.
+            p.setPen(QPen(QColor(0xff, 0xb3, 0x40), 4, Qt::SolidLine, Qt::RoundCap));
+            p.drawArc(ring, 90 * 16, -static_cast<int>(360 * 16 * (m_level - 100) / 100.0));
+        }
     }
 
     static const QIcon volumeIcon(QStringLiteral(":/icons/osd/volume.svg"));

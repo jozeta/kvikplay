@@ -8,6 +8,7 @@
 #include <optional>
 #include "player/MediaPlayer.h"
 #include "player/FolderIndex.h"
+#include "player/ReadAhead.h"
 #include "update/UpdateManager.h"
 #include "player/ThumbnailWorker.h"
 #include "rendering/VideoRenderer.h"
@@ -85,6 +86,8 @@ private slots:
     void playNextInFolder();
     void playPreviousInFolder();
     void toggleDialogueBoost();
+    void adjustAudioDelay(double deltaSeconds);
+    void toggleLoopFile();
     void togglePictureInPicture();
     void toggleMediaInspector();
     void showHelpDialog();
@@ -132,6 +135,8 @@ private:
     std::unique_ptr<ThumbnailWorker> m_thumbnailWorker;
     AspectRatioManager m_aspectManager;
     FolderIndex m_folderIndex;
+    ReadAhead m_readAhead;            // warms the OS cache with the next file near the end
+    bool m_readAheadStarted{false};   // once per opened file
     UpdateManager* m_updates{nullptr};
     bool m_isExtraWindow{false}; // started with --cascade: no update prompt here
 

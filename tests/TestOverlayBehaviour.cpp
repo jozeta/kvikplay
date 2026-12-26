@@ -46,6 +46,8 @@ int main(int argc, char* argv[]) {
     // Shown, then the controls fade out: the message stays up.
     overlay->showOverlay();
     pump(250);
+    overlay->showVolumeLevel(140, false);   // above 100 % is shown as it is, not capped
+    CHECK(osd->accessibleDescription() == QStringLiteral("Volume 140%"));
     overlay->showVolumeLevel(40, false);
     overlay->hideOverlay();
     pump(300);

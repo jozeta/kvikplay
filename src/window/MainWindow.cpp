@@ -4,6 +4,7 @@
 #include "ui/FileAssociationDialog.h"
 #include "ui/MediaInspectorOverlay.h"
 #include "ui/HelpDialog.h"
+#include "player/PlaybackLogic.h"
 #include <QApplication>
 #include <QScreen>
 #include <QMouseEvent>
@@ -188,6 +189,55 @@ MainWindow::MainWindow(QWidget* parent)
     connect(m_contextMenu, &ContextMenu::subtitleDelayResetTriggered, this, [this]() {
         m_player->setSubtitleDelay(0.0);
         m_overlay->showOsd(QStringLiteral("Sub Delay: 0ms"));
+    });
+    connect(m_contextMenu, &ContextMenu::audioDelayAdjusted, this, &MainWindow::adjustAudioDelay);
+    connect(m_contextMenu, &ContextMenu::audioDelayResetTriggered, this, [this]() {
+        m_player->setAudioDelay(0.0);
+        m_overlay->showOsd(QStringLiteral("Audio Delay: 0ms"));
+    });
+    connect(m_contextMenu, &ContextMenu::nightModeToggled, this, [this](bool on) {
+        SettingsManager::instance().setNightMode(on);
+        SettingsManager::instance().save();
+        m_player->setNightMode(on);
+        m_overlay->showOsd(on ? QStringLiteral("Night Mode: ON") : QStringLiteral("Night Mode: OFF"));
+    });
+    connect(m_contextMenu, &ContextMenu::loopFileToggled, this, [this](bool loop) {
+        if (loop != m_player->isLoopingFile()) toggleLoopFile();
+    });
+    connect(m_contextMenu, &ContextMenu::endOfFileActionSelected, this, [](EndOfFileAction action) {
+        SettingsManager::instance().setEndOfFileAction(action);
+        SettingsManager::instance().save();
+    });
+    connect(m_contextMenu, &ContextMenu::subtitleScaleAdjusted, this, [this](double delta) {
+        auto& settings = SettingsManager::instance();
+        settings.setSubtitleScale(std::round((settings.subtitleScale() + delta) * 10.0) / 10.0);
+        settings.save();
+        m_player->setSubtitleScale(settings.subtitleScale());
+        m_overlay->showOsd(QStringLiteral("Subtitle Size: %1%").arg(static_cast<int>(std::round(settings.subtitleScale() * 100))));
+    });
+    connect(m_contextMenu, &ContextMenu::subtitlePositionAdjusted, this, [this](int delta) {
+        auto& settings = SettingsManager::instance();
+        settings.setSubtitlePosition(settings.subtitlePosition() + delta);
+        settings.save();
+        m_player->setSubtitlePosition(settings.subtitlePosition());
+        m_overlay->showOsd(QStringLiteral("Subtitle Position: %1%").arg(settings.subtitlePosition()));
+    });
+    connect(m_contextMenu, &ContextMenu::subtitleBackgroundToggled, this, [this](bool on) {
+        SettingsManager::instance().setSubtitleBackground(on);
+        SettingsManager::instance().save();
+        m_player->setSubtitleBackground(on);
+        m_overlay->showOsd(on ? QStringLiteral("Subtitle Box: ON") : QStringLiteral("Subtitle Box: OFF"));
+    });
+    connect(m_contextMenu, &ContextMenu::subtitleLookResetTriggered, this, [this]() {
+        auto& settings = SettingsManager::instance();
+        settings.setSubtitleScale(1.0);
+        settings.setSubtitlePosition(100);
+        settings.setSubtitleBackground(false);
+        settings.save();
+        m_player->setSubtitleScale(1.0);
+        m_player->setSubtitlePosition(100);
+        m_player->setSubtitleBackground(false);
+        m_overlay->showOsd(QStringLiteral("Subtitle Look Reset"));
     });
     connect(m_contextMenu, &ContextMenu::audioTrackSelected, m_player.get(), &MediaPlayer::setAudioTrack);
     connect(m_contextMenu, &ContextMenu::videoTrackSelected, m_player.get(), &MediaPlayer::setVideoTrack);
@@ -380,6 +430,10 @@ void MainWindow::openFile(const QString& filePath) {
     }
 
     m_currentFilePath = fi.absoluteFilePath();
+    // Looping and reading ahead belong to the file that was playing.
+    if (m_player->isLoopingFile()) m_player->setLoopFile(false);
+    m_readAhead.cancel();
+    m_readAheadStarted = false;
     SettingsManager::instance().addRecentFile(m_currentFilePath);
     SettingsManager::instance().save();
 
@@ -508,6 +562,14 @@ void MainWindow::onMuteChanged(bool muted) {
 void MainWindow::onPositionChanged(double seconds) {
     m_overlay->setPosition(seconds);
 
+    if (shouldStartReadAhead(seconds, m_player->duration(), m_readAheadStarted,
+                             SettingsManager::instance().endOfFileAction(), m_player->isLoopingFile())) {
+        m_readAheadStarted = true;
+        // Cached by FolderIndex since the file was opened: no folder scan here.
+        const QString next = m_currentFilePath.isEmpty() ? QString() : m_folderIndex.next(m_currentFilePath);
+        if (!next.isEmpty()) m_readAhead.start(next);
+    }
+
     qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     bool isDiscontinuous = (m_lastNowPlayingPosition >= 0.0) && (std::abs(seconds - m_lastNowPlayingPosition) > 2.0);
     bool periodicTimeout = (nowMs - m_lastNowPlayingSyncTimeMs > 5000);
@@ -533,7 +595,9 @@ void MainWindow::onMediaEnded() {
     SettingsManager::instance().clearResumePosition(m_currentFilePath);
     SettingsManager::instance().save();
     m_overlay->setPlaying(false);
-    playNextInFolder();
+    if (shouldAdvanceAtEnd(SettingsManager::instance().endOfFileAction(), m_player->isLoopingFile())) {
+        playNextInFolder();
+    }
 }
 
 void MainWindow::onErrorOccurred(const QString& error) {
@@ -564,6 +628,17 @@ void MainWindow::toggleDialogueBoost() {
     SettingsManager::instance().save();
     m_player->setDialogueBoost(next);
     m_overlay->showOsd(next ? QStringLiteral("Dialogue Boost: ON") : QStringLiteral("Dialogue Boost: OFF"));
+}
+
+void MainWindow::adjustAudioDelay(double deltaSeconds) {
+    m_player->adjustAudioDelay(deltaSeconds);
+    m_overlay->showOsd(QStringLiteral("Audio Delay: %1ms").arg(static_cast<int>(std::round(m_player->audioDelay() * 1000))));
+}
+
+void MainWindow::toggleLoopFile() {
+    const bool loop = !m_player->isLoopingFile();
+    m_player->setLoopFile(loop);
+    m_overlay->showOsd(loop ? QStringLiteral("Loop: ON") : QStringLiteral("Loop: OFF"));
 }
 
 void MainWindow::playNextInFolder() {
@@ -907,6 +982,13 @@ MenuState MainWindow::buildMenuState() {
     s.pictureInPicture = m_isPiP;
     s.alwaysOnTop = m_isAlwaysOnTop;
     s.dialogueBoost = settings.dialogueBoost();
+    s.nightMode = settings.nightMode();
+    s.audioDelay = m_player->audioDelay();
+    s.loopFile = m_player->isLoopingFile();
+    s.endOfFileAction = settings.endOfFileAction();
+    s.subtitleScale = settings.subtitleScale();
+    s.subtitlePosition = settings.subtitlePosition();
+    s.subtitleBackground = settings.subtitleBackground();
     s.inspectorVisible = m_inspector && m_inspector->isVisible();
     s.reverseTrackpad = settings.reverseTrackpadScrubbing();
     s.startInFullscreen = settings.startInFullscreen();
@@ -1246,7 +1328,7 @@ void MainWindow::wheelEvent(QWheelEvent* event) {
         if (const int step = m_wheelY.add(dy, phase)) {
             if (mods & Qt::ControlModifier) {
                 // Ctrl + Wheel: Volume adjustment (+/- 5%)
-                int newVol = std::clamp(m_player->volume() + step * 5, 0, 100);
+                int newVol = std::clamp(m_player->volume() + step * 5, 0, MpvController::kMaxVolume);
                 m_player->setVolume(newVol);
                 m_overlay->showVolumeLevel(newVol, m_player->isMuted());
             } else {
@@ -1359,12 +1441,21 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
         }
         break;
     case Qt::Key_Z:
-        m_player->adjustSubtitleDelay(-0.1);
-        m_overlay->showOsd(QStringLiteral("Sub Delay: %1ms").arg(static_cast<int>(std::round(m_player->subtitleDelay() * 1000))));
+    case Qt::Key_X: {
+        const double step = event->key() == Qt::Key_Z ? -0.1 : 0.1;
+        if (event->modifiers() & Qt::ShiftModifier) {
+            adjustAudioDelay(step);
+        } else {
+            m_player->adjustSubtitleDelay(step);
+            m_overlay->showOsd(QStringLiteral("Sub Delay: %1ms").arg(static_cast<int>(std::round(m_player->subtitleDelay() * 1000))));
+        }
         break;
-    case Qt::Key_X:
-        m_player->adjustSubtitleDelay(0.1);
-        m_overlay->showOsd(QStringLiteral("Sub Delay: %1ms").arg(static_cast<int>(std::round(m_player->subtitleDelay() * 1000))));
+    }
+    case Qt::Key_L:
+        if (!event->isAutoRepeat() && m_player->hasMedia()) toggleLoopFile();
+        break;
+    case Qt::Key_Question:
+        if (!event->isAutoRepeat()) showHelpDialog();
         break;
     case Qt::Key_P:
         togglePictureInPicture();
@@ -1447,7 +1538,7 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
         }
         break;
     case Qt::Key_Up: {
-        int newVol = std::clamp(m_player->volume() + 5, 0, 100);
+        int newVol = std::clamp(m_player->volume() + 5, 0, MpvController::kMaxVolume);
         m_player->setVolume(newVol);
         m_overlay->showVolumeLevel(newVol, m_player->isMuted());
         m_overlay->showOverlay();
@@ -1456,7 +1547,7 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
         return;
     }
     case Qt::Key_Down: {
-        int newVol = std::clamp(m_player->volume() - 5, 0, 100);
+        int newVol = std::clamp(m_player->volume() - 5, 0, MpvController::kMaxVolume);
         m_player->setVolume(newVol);
         m_overlay->showVolumeLevel(newVol, m_player->isMuted());
         m_overlay->showOverlay();

@@ -117,7 +117,10 @@ HelpDialog::HelpDialog(QWidget* parent)
         "  <tr><td>Volume &plusmn;5% / Mute</td><td align='right'><b>Up / Down / M</b></td></tr>"
         "  <tr><td>Next / Prev File in Folder</td><td align='right'><b>] / [ &nbsp;or&nbsp; PageDown / PageUp</b></td></tr>"
         "  <tr><td>Next / Prev Chapter</td><td align='right'><b>Shift + ] / Shift + [</b></td></tr>"
+        "  <tr><td>Volume up to 150% (above 100% in amber)</td><td align='right'><b>Up / Scroll</b></td></tr>"
+        "  <tr><td>Loop This Video On / Off</td><td align='right'><b>L</b></td></tr>"
         "  <tr><td>Subtitle Timing Sync (&plusmn;100ms)</td><td align='right'><b>Z / X</b></td></tr>"
+        "  <tr><td>Audio Timing Sync (&plusmn;100ms)</td><td align='right'><b>Shift + Z / Shift + X</b></td></tr>"
         "  <tr><td>Quiet Dialogue Boost (dynaudnorm)</td><td align='right'><b>N</b></td></tr>"
         "  <tr><td>Clean Screenshot (Clipboard &amp; Desktop)</td><td align='right'><b>S</b></td></tr>"
         "  <tr><td>Screenshot with Subtitles</td><td align='right'><b>Shift + S</b></td></tr>"
@@ -125,6 +128,7 @@ HelpDialog::HelpDialog(QWidget* parent)
         "  <tr><td>Picture-in-Picture Snap</td><td align='right'><b>P</b></td></tr>"
         "  <tr><td>Stream &amp; Codec Info Inspector</td><td align='right'><b>I</b></td></tr>"
         "  <tr><td>Fullscreen Toggle</td><td align='right'><b>F / Double-Click</b></td></tr>"
+        "  <tr><td>This List of Shortcuts</td><td align='right'><b>?</b></td></tr>"
         "  <tr><td>Quit Kvikplay</td><td align='right'><b>Q</b></td></tr>"
         "</table>"
     ));

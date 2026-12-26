@@ -134,14 +134,22 @@ Older and upcoming changes: [CHANGELOG.md](CHANGELOG.md).
 **Playback**
 - Starts playing as soon as a file opens, and resumes where you left off (remembered for the last
   100 files, when you stopped more than 5 s from the start and the end).
-- Plays the next file in the folder when one ends. `]`/`[` and PageDown/PageUp move through the
-  folder in natural order (`Episode 2` before `Episode 10`).
+- Plays the next file in the folder when one ends, or stops there if you prefer (menu → Settings
+  → When a Video Ends). Near the end of a video the next one is read ahead in the background, so
+  it starts quickly even from a network drive or USB stick. `]`/`[` and PageDown/PageUp move
+  through the folder in natural order (`Episode 2` before `Episode 10`).
+- Loop the current video with `L` (or menu → Loop This Video).
 - Hold `C` (or hold the ⏩ button) for 2× speed; release to go back. A short tap on ⏩ skips 10 s. Speed steps of ±0.1× from
   0.25× to 4×, with pitch correction.
 - Frame stepping, ±10 s / ±30 s seeking, chapter jumps with chapter ticks on the timeline.
 - Audio, video and subtitle track selection. Subtitles next to the video are found automatically;
-  drop a subtitle file on the window to add it. Subtitle delay in 100 ms steps.
+  drop a subtitle file on the window to add it. Subtitle delay in 100 ms steps. Subtitle size,
+  height and an opaque background box (menu → Subtitles), remembered.
+- Audio delay in 100 ms steps (`Shift+Z` / `Shift+X`) for audio that is out of sync.
+- Volume up to 150 %; above 100 % the slider and the volume ring turn amber.
 - Dialogue boost: dynamic audio normalisation (`dynaudnorm`) that lifts quiet speech.
+- Night mode: a compressor that tames loud peaks (explosions, music) for quiet listening. Works
+  together with dialogue boost.
 
 **Overlay**
 - Appears on mouse movement (also while another app is in front), fades out after 5 seconds.
@@ -232,10 +240,10 @@ menu is grouped by task:
 |---|---|
 | Playback | Play / Pause |
 | File | Open File…, Open Recent |
-| What's playing | Speed (shows the current speed), Audio and Video (only when there is more than one track), Subtitles (tracks, Add Subtitle File…, timing), Chapter (only when the file has chapters), Next / Previous in Folder |
+| What's playing | Speed (shows the current speed), Audio and Video (only when there is more than one track), Subtitles (tracks, Add Subtitle File…, timing, size, position, background box), Audio Timing, Chapter (only when the file has chapters), Next / Previous in Folder, Loop This Video |
 | Window | Fullscreen, Picture-in-Picture, Always on Top, Window Size |
-| Tools | Take Screenshot, Dialogue Boost, Media Inspector |
-| Settings | Reverse Trackpad (Touchpad) Scrubbing, Start in Fullscreen, Opening Files from Finder/Explorer, File Associations… |
+| Tools | Take Screenshot, Dialogue Boost, Night Mode, Media Inspector |
+| Settings | Reverse Trackpad (Touchpad) Scrubbing, Start in Fullscreen, When a Video Ends, Opening Files from Finder/Explorer, File Associations… |
 | Help | Help & Shortcuts…, About Kvikplay, Quit (Exit on Windows) |
 
 With no video open it shows only Open File, Open Recent, Settings, Help, About and Quit.
@@ -245,10 +253,18 @@ Shortcuts are listed next to each item.
 and drag on the timeline. Hover the timeline to see a thumbnail.
 
 **Watch a series.** Open the first episode; the next one starts when it ends. Use `]` and `[` to
-skip.
+skip. To stop at the end of each video instead: right-click and hold → **Settings → When a Video
+Ends → Stop**.
 
 **Fix subtitle timing.** Press `Z` if subtitles come too late, `X` if they come too early (100 ms per
 press).
+
+**Fix audio timing.** Press `Shift+Z` if the sound comes too late, `Shift+X` if it comes too early
+(100 ms per press). Reset it in the menu under **Audio Timing**.
+
+**Make subtitles easier to read.** Right-click and hold → **Subtitles** → **Larger Text** /
+**Smaller Text**, **Move Up** / **Move Down**, or **Background Box**. **Reset Look** undoes all
+three. Subtitles that carry their own styling (ASS/SSA) keep their own position and box.
 
 **Add a subtitle file.** Drag the `.srt`, `.ass`, `.vtt`, `.ssa`, `.sub` or `.idx` file onto the
 window.
@@ -276,7 +292,7 @@ Desktop and the clipboard.
 | `Space` | Play / pause |
 | `←` / `→` | Seek −10 s / +10 s |
 | `Shift+←` / `Shift+→` | Seek −30 s / +30 s |
-| `↑` / `↓` | Volume +5 % / −5 % |
+| `↑` / `↓` | Volume +5 % / −5 % (up to 150 %) |
 | `M` | Mute / unmute |
 | `C` (hold) | 2× speed while held |
 | `-` / `=` (or `+`) | Speed −0.1× / +0.1× (0.25×–4×) |
@@ -286,6 +302,8 @@ Desktop and the clipboard.
 | `[` or `PageUp` | Previous file in folder |
 | `Shift+]` / `Shift+[` | Next / previous chapter |
 | `Z` / `X` | Subtitle delay −100 ms / +100 ms |
+| `Shift+Z` / `Shift+X` | Audio delay −100 ms / +100 ms |
+| `L` | Loop this video on/off |
 | `N` | Dialogue boost on/off |
 | `S` / `Shift+S` | Screenshot / screenshot with subtitles |
 | `1` / `2` / `4` | Window at 100 % / 50 % / 25 % of video size |
@@ -293,9 +311,10 @@ Desktop and the clipboard.
 | `I` | Media inspector on/off |
 | `F` | Fullscreen on/off |
 | `Esc` | Leave fullscreen |
+| `?` | Show the list of shortcuts |
 | `Q` | Quit |
 
-The same list is in the app: right-click and hold → **Help & Shortcuts…**.
+The same list is in the app: press `?`, or right-click and hold → **Help & Shortcuts…**.
 
 ## Mouse and trackpad
 
@@ -328,11 +347,16 @@ Settings are changed in the app (menu toggles, volume, window size) and saved to
 |---|---|---|---|
 | `windowWidth`, `windowHeight` | `960`, `540` | Resizing | Last window size (minimum 160 × 90) |
 | `windowX`, `windowY` | `-1`, `-1` (centred) | Moving | Last window position |
-| `volume` | `100` | Volume slider, `↑`/`↓` | 0–100 |
+| `volume` | `100` | Volume slider, `↑`/`↓` | 0–150 (above 100 amplifies) |
 | `muted` | `false` | `M`, volume icon | Mute state |
 | `alwaysOnTop` | `false` | Menu → Always on Top | Keep the window above others |
 | `reverseTrackpadScrubbing` | `false` | Menu → Reverse Trackpad Scrubbing | Swap the swipe-to-seek direction |
-| `dialogueBoost` | `false` | Menu → Quiet Dialogue Boost, `N` | Dynamic audio normalisation |
+| `dialogueBoost` | `false` | Menu → Dialogue Boost, `N` | Dynamic audio normalisation |
+| `nightMode` | `false` | Menu → Night Mode | Compressor that tames loud peaks |
+| `endOfFileAction` | `"next"` | Menu → Settings → When a Video Ends | `"next"` (play the next file in the folder) or `"stop"` |
+| `subtitleScale` | `1.0` | Menu → Subtitles → Larger / Smaller Text | Subtitle size, 0.5–2.0 |
+| `subtitlePosition` | `100` | Menu → Subtitles → Move Up / Down | Subtitle height, 50–100 (100 = bottom) |
+| `subtitleBackground` | `false` | Menu → Subtitles → Background Box | Opaque box behind subtitle text |
 | `playbackSpeed` | `1.0` | `-`, `=`, `Backspace` | Speed applied at start, 0.25–4.0 (the 2× hold is not saved) |
 | `startInFullscreen` | `false` | Menu → Start in Fullscreen | Go fullscreen when the app starts |
 | `checkForUpdates` | `true` | About → Check for updates when Kvikplay starts | Look for a new version at start |

@@ -4,6 +4,19 @@ All notable changes to Kvikplay. Newest first. Versions follow [semantic version
 
 ## Unreleased
 
+### Added
+- **When a video ends:** a setting (menu → Settings → When a Video Ends) to play the next file in
+  the folder (the default, as before) or stop on the last frame.
+- **Loop this video:** `L` or menu → Loop This Video. Turns off when another file opens.
+- **Audio delay:** `Shift+Z` / `Shift+X` in 100 ms steps, and an Audio Timing menu with reset.
+- **Subtitle look:** larger or smaller text, move up or down, and a background box, in the
+  Subtitles menu; remembered.
+- **Volume up to 150 %:** above 100 % the slider and the volume ring turn amber.
+- **Night mode:** a compressor that tames loud peaks; works together with dialogue boost.
+- **`?`** opens the list of shortcuts.
+- **Quicker next file:** near the end of a video, the start of the next file in the folder is
+  read in the background so it opens quickly from slow drives.
+
 ### Fixed
 - macOS: leaving, re-entering and leaving fullscreen again within one animation no longer
   loses the new window size, picture-in-picture placement or always-on-top.
