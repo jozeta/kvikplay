@@ -82,6 +82,8 @@ set(KVIKPLAY_SOURCES
     src/player/FolderIndex.cpp
     src/player/PlaybackLogic.h
     src/player/PlaybackLogic.cpp
+    src/player/ReadAhead.h
+    src/player/ReadAhead.cpp
     src/rendering/VideoRenderer.h
     src/rendering/VideoRenderer.cpp
     src/window/AspectRatioManager.h
@@ -296,6 +298,15 @@ add_executable(test_playback_logic
 target_include_directories(test_playback_logic PRIVATE src)
 target_link_libraries(test_playback_logic PRIVATE Qt6::Core)
 add_test(NAME test_playback_logic COMMAND test_playback_logic)
+
+add_executable(test_read_ahead
+    tests/TestReadAhead.cpp
+    src/player/ReadAhead.h
+    src/player/ReadAhead.cpp
+)
+target_include_directories(test_read_ahead PRIVATE src)
+target_link_libraries(test_read_ahead PRIVATE Qt6::Core)
+add_test(NAME test_read_ahead COMMAND test_read_ahead)
 
 add_executable(test_settings
     tests/TestSettings.cpp
