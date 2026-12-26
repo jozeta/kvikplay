@@ -164,7 +164,6 @@ private:
     bool m_exitAnimating{false};    // a native fullscreen exit animation is running
     QRect m_geometryAfterExit;      // the last geometry set meanwhile, applied when it ends
     quint64 m_exitCount{0};         // numbers each exit, for its fallback timer
-    int m_pendingExitNotifications{0}; // animated exits whose end hasn't been reported yet
     bool m_wasActiveOnRightPress{false};
     bool m_rightClickMenuShown{false};
     bool m_draggingWindow{false};

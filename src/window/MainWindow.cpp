@@ -284,11 +284,10 @@ bool MainWindow::initialize(bool cascade) {
         m_platform->installFullscreenExitObserver(this, [this]() {
             // The native exit animation has ended and may have put the pre-fullscreen frame
             // and window level back: apply the last geometry we chose since, and the level.
-            // One notification per animated exit: only the last pending one re-applies.
-            if (m_pendingExitNotifications > 0) --m_pendingExitNotifications;
-            if (!m_exitAnimating || m_pendingExitNotifications > 0) return;
-            m_exitAnimating = false;
-            if (m_isFullscreen) return;
+            // Every exit notification re-applies (both steps are idempotent, and a toggle
+            // dropped mid-animation means notifications don't pair up with exits); the
+            // newest exit's timer ends the waiting period.
+            if (!m_exitAnimating || m_isFullscreen) return;
             if (m_geometryAfterExit.isValid()) setGeometry(m_geometryAfterExit);
             applyAlwaysOnTop(m_isAlwaysOnTop);
         });
@@ -727,12 +726,10 @@ void MainWindow::exitFullscreen(bool refit) {
         // fullscreen-exit observer). If no notification comes, stop waiting after 3 s.
         m_exitAnimating = true;
         m_geometryAfterExit = QRect();
-        ++m_pendingExitNotifications;
         const quint64 exit = ++m_exitCount; // only this exit's timer may end its wait
         QTimer::singleShot(3000, this, [this, exit]() {
             if (exit != m_exitCount) return;
             m_exitAnimating = false;
-            m_pendingExitNotifications = 0;
         });
     }
     m_overlay->setFullscreen(false);
