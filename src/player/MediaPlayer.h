@@ -47,6 +47,20 @@ public:
     void setSubtitleDelay(double seconds);
     void adjustSubtitleDelay(double deltaSeconds);
 
+    // Audio delay
+    double audioDelay() const { return m_controller ? m_controller->audioDelay() : 0.0; }
+    void setAudioDelay(double seconds) { m_controller->setAudioDelay(seconds); }
+    void adjustAudioDelay(double deltaSeconds) { m_controller->adjustAudioDelay(deltaSeconds); }
+
+    // Loop the current file
+    void setLoopFile(bool loop) { m_controller->setLoopFile(loop); }
+    bool isLoopingFile() const { return m_controller && m_controller->isLoopingFile(); }
+
+    // Subtitle look
+    void setSubtitleScale(double scale) { m_controller->setSubtitleScale(scale); }
+    void setSubtitlePosition(int position) { m_controller->setSubtitlePosition(position); }
+    void setSubtitleBackground(bool on) { m_controller->setSubtitleBackground(on); }
+
     // Chapters
     void nextChapter();
     void previousChapter();
@@ -66,6 +80,7 @@ public:
     // Screenshot and Audio enhancement
     void takeScreenshot(bool includeSubtitles = false);
     void setDialogueBoost(bool enabled);
+    void setNightMode(bool enabled) { m_controller->setNightMode(enabled); }
 
     const std::vector<TrackInfo>& audioTracks() const { return m_controller->audioTracks(); }
     const std::vector<TrackInfo>& videoTracks() const { return m_controller->videoTracks(); }
@@ -94,6 +109,7 @@ signals:
     void screenshotTaken(const QString& filePath);
     void subtitleAdded(const QString& fileName);
     void subtitleDelayChanged(double seconds);
+    void audioDelayChanged(double seconds);
     void chaptersChanged(const std::vector<ChapterInfo>& chapters);
     void chapterChanged(int chapterIndex, const QString& title);
 

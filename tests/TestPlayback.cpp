@@ -378,6 +378,58 @@ int main(int argc, char* argv[]) {
         QObject::disconnect(c2);
     }
 
+    // 1.4.0: audio delay, night mode + dialogue boost chain, volume to 150, loop, subtitle look.
+    std::cout << "[TestPlayback] Testing audio delay, filters, volume, loop and subtitle look..." << std::endl;
+    {
+        auto prop = [&](const char* name) {
+            char* v = mpv_get_property_string(player.controller()->handle(), name);
+            QString out = v ? QString::fromUtf8(v) : QString();
+            if (v) mpv_free(v);
+            return out;
+        };
+        double reported = 0.0;
+        auto c = QObject::connect(&player, &MediaPlayer::audioDelayChanged, [&](double d) { reported = d; });
+        player.setAudioDelay(0.3);
+        CHECK(std::abs(player.audioDelay() - 0.3) < 1e-9);
+        CHECK(waitFor(app, [&] { return prop("audio-delay").toDouble() > 0.29; }, 2000));
+        player.adjustAudioDelay(-0.1);
+        CHECK(std::abs(player.audioDelay() - 0.2) < 1e-9);
+        CHECK(std::abs(reported - 0.2) < 1e-9);
+        player.setAudioDelay(0.0);
+        QObject::disconnect(c);
+
+        player.setDialogueBoost(true);
+        player.setNightMode(true);
+        CHECK(waitFor(app, [&] { const QString af = prop("af");
+                                 return af.contains(QStringLiteral("acompressor")) && af.contains(QStringLiteral("dynaudnorm")); }, 2000));
+        player.setDialogueBoost(false);   // night mode must survive
+        CHECK(waitFor(app, [&] { const QString af = prop("af");
+                                 return af.contains(QStringLiteral("acompressor")) && !af.contains(QStringLiteral("dynaudnorm")); }, 2000));
+        player.setNightMode(false);
+        CHECK(waitFor(app, [&] { return prop("af").isEmpty(); }, 2000));
+
+        player.setVolume(140);
+        CHECK(waitFor(app, [&] { return player.volume() == 140 && prop("volume").toDouble() > 139.0; }, 2000));
+        player.setVolume(400);
+        CHECK(player.volume() == 150);
+        player.setVolume(100);
+
+        player.setLoopFile(true);
+        CHECK(player.isLoopingFile());
+        CHECK(waitFor(app, [&] { return prop("loop-file") == QStringLiteral("inf"); }, 2000));
+        player.setLoopFile(false);
+        CHECK(waitFor(app, [&] { return prop("loop-file") == QStringLiteral("no"); }, 2000));
+
+        player.setSubtitleScale(1.2);
+        player.setSubtitlePosition(85);
+        player.setSubtitleBackground(true);
+        CHECK(waitFor(app, [&] { return std::abs(prop("sub-scale").toDouble() - 1.2) < 1e-6 &&
+                                        std::abs(prop("sub-pos").toDouble() - 85.0) < 1e-6 &&
+                                        prop("sub-border-style") == QStringLiteral("background-box"); }, 2000));
+        player.setSubtitleBackground(false);
+        CHECK(waitFor(app, [&] { return prop("sub-border-style") == QStringLiteral("outline-and-shadow"); }, 2000));
+    }
+
     std::cout << "[TestPlayback] All playback tests passed successfully!" << std::endl;
     return 0;
 }

@@ -29,6 +29,7 @@ MediaPlayer::MediaPlayer(QObject* parent)
     connect(m_controller.get(), &MpvController::screenshotTaken, this, &MediaPlayer::screenshotTaken);
     connect(m_controller.get(), &MpvController::subtitleAdded, this, &MediaPlayer::subtitleAdded);
     connect(m_controller.get(), &MpvController::subtitleDelayChanged, this, &MediaPlayer::subtitleDelayChanged);
+    connect(m_controller.get(), &MpvController::audioDelayChanged, this, &MediaPlayer::audioDelayChanged);
     connect(m_controller.get(), &MpvController::chaptersChanged, this, &MediaPlayer::chaptersChanged);
     connect(m_controller.get(), &MpvController::chapterChanged, this, &MediaPlayer::chapterChanged);
 }
@@ -46,7 +47,11 @@ bool MediaPlayer::initialize(VideoOutput output) {
     m_controller->setVolume(settings.volume());
     m_controller->setMute(settings.isMuted());
     m_controller->setSpeed(settings.playbackSpeed());
+    m_controller->setNightMode(settings.nightMode());
     m_controller->setDialogueBoost(settings.dialogueBoost());
+    m_controller->setSubtitleScale(settings.subtitleScale());
+    m_controller->setSubtitlePosition(settings.subtitlePosition());
+    m_controller->setSubtitleBackground(settings.subtitleBackground());
 
     return true;
 }

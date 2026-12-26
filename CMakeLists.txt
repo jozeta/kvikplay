@@ -314,6 +314,8 @@ add_executable(test_playback
     src/player/MpvController.cpp
     src/player/MediaPlayer.h
     src/player/MediaPlayer.cpp
+    src/player/PlaybackLogic.h
+    src/player/PlaybackLogic.cpp
     src/config/SettingsManager.h
     src/config/SettingsManager.cpp
     src/formats/FormatRegistry.h

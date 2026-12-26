@@ -35,6 +35,7 @@ public:
     void stepFrame();
     void stepFrameBack();
 
+    static constexpr int kMaxVolume = 150; // mpv volume-max; above 100 % mpv amplifies
     void setVolume(int percent);
     void adjustVolume(int deltaPercent);
     void setMute(bool mute);
@@ -47,6 +48,20 @@ public:
     double subtitleDelay() const { return m_subtitleDelay; }
     void setSubtitleDelay(double seconds);
     void adjustSubtitleDelay(double deltaSeconds);
+
+    // Audio delay (positive: audio later)
+    double audioDelay() const { return m_audioDelay; }
+    void setAudioDelay(double seconds);
+    void adjustAudioDelay(double deltaSeconds);
+
+    // Loop the current file (mpv loop-file).
+    void setLoopFile(bool loop);
+    bool isLoopingFile() const { return m_loopFile; }
+
+    // Subtitle look: sub-scale, sub-pos (100 = bottom), an opaque box behind the text.
+    void setSubtitleScale(double scale);
+    void setSubtitlePosition(int position);
+    void setSubtitleBackground(bool on);
 
     // Chapter controls
     void nextChapter();
@@ -69,6 +84,7 @@ public:
     // Folder for screenshots; empty = the Desktop (or home if there is none).
     void setScreenshotDirectory(const QString& dir) { m_screenshotDir = dir; }
     void setDialogueBoost(bool enabled);
+    void setNightMode(bool enabled);
 
     const std::vector<TrackInfo>& audioTracks() const { return m_mediaInfo.audioTracks; }
     const std::vector<TrackInfo>& videoTracks() const { return m_mediaInfo.videoTracks; }
@@ -97,6 +113,7 @@ signals:
     void screenshotTaken(const QString& filePath);
     void subtitleAdded(const QString& fileName);
     void subtitleDelayChanged(double seconds);
+    void audioDelayChanged(double seconds);
     void chaptersChanged(const std::vector<ChapterInfo>& chapters);
     void chapterChanged(int chapterIndex, const QString& title);
 
@@ -120,6 +137,7 @@ private:
     void applyTracks(const mpv_node& node);
     void applyChapters(const mpv_node& node);
     void setPropertyStringAsync(const char* name, const QByteArray& value);
+    void applyAudioFilters();
 
     mpv_handle* m_mpv{nullptr};
     PlaybackState m_state{PlaybackState::Idle};
@@ -131,6 +149,10 @@ private:
     double m_speed{1.0};
     bool m_isPaused{false};
     double m_subtitleDelay{0.0};
+    double m_audioDelay{0.0};
+    bool m_loopFile{false};
+    bool m_dialogueBoost{false};
+    bool m_nightMode{false};
     int m_currentChapter{0};
     QString m_screenshotDir;
     std::unordered_map<uint64_t, PendingCommand> m_pending;

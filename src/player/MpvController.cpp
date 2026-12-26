@@ -1,4 +1,5 @@
 #include "MpvController.h"
+#include "PlaybackLogic.h"
 #include "MpvOptions.h"
 #include "app/DiagnosticsLog.h"
 #include <QDebug>
@@ -19,7 +20,7 @@ namespace {
 // string compares (time-pos arrives once per video frame).
 enum PropId : uint64_t {
     PropTimePos = 1, PropDuration, PropPause, PropVolume, PropMute, PropSpeed,
-    PropVideoParams, PropEofReached, PropTrackList, PropSubDelay, PropChapter, PropChapterList
+    PropVideoParams, PropEofReached, PropTrackList, PropSubDelay, PropAudioDelay, PropChapter, PropChapterList
 };
 
 // Stands for "property unavailable" when there is no node to parse.
@@ -119,6 +120,9 @@ bool MpvController::initialize(const char* videoOutput) {
     // Position subtitles cleanly above the bottom controls area
     mpv_set_option_string(m_mpv, "sub-margin-y", "70");
 
+    // Volume up to 150 % (mpv amplifies above 100 %).
+    mpv_set_option_string(m_mpv, "volume-max", "150");
+
     if (mpv_initialize(m_mpv) < 0) {
         qWarning() << "Failed to initialize mpv context";
         mpv_destroy(m_mpv);
@@ -137,6 +141,7 @@ bool MpvController::initialize(const char* videoOutput) {
     mpv_observe_property(m_mpv, PropEofReached, "eof-reached", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, PropTrackList, "track-list", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, PropSubDelay, "sub-delay", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(m_mpv, PropAudioDelay, "audio-delay", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, PropChapter, "chapter", MPV_FORMAT_INT64);
     mpv_observe_property(m_mpv, PropChapterList, "chapter-list", MPV_FORMAT_NODE);
 
@@ -315,6 +320,12 @@ void MpvController::handlePropertyChange(uint64_t id, mpv_event_property* prop) 
         if (isDouble) {
             m_subtitleDelay = *static_cast<double*>(prop->data);
             emit subtitleDelayChanged(m_subtitleDelay);
+        }
+        break;
+    case PropAudioDelay:
+        if (isDouble) {
+            m_audioDelay = *static_cast<double*>(prop->data);
+            emit audioDelayChanged(m_audioDelay);
         }
         break;
     case PropChapter:
@@ -585,7 +596,7 @@ void MpvController::stepFrameBack() {
 
 void MpvController::setVolume(int percent) {
     if (!m_mpv) return;
-    int clamped = std::clamp(percent, 0, 100);
+    int clamped = std::clamp(percent, 0, kMaxVolume);
     if (m_volume != clamped) {
         m_volume = clamped;
         emit volumeChanged(m_volume);
@@ -644,8 +655,54 @@ void MpvController::takeScreenshot(bool includeSubtitles) {
 }
 
 void MpvController::setDialogueBoost(bool enabled) {
+    m_dialogueBoost = enabled;
+    applyAudioFilters();
+}
+
+void MpvController::setNightMode(bool enabled) {
+    m_nightMode = enabled;
+    applyAudioFilters();
+}
+
+// One writer for mpv's "af": every filter toggle rebuilds the whole chain, so turning one
+// filter on or off never drops the other.
+void MpvController::applyAudioFilters() {
     if (!m_mpv) return;
-    setPropertyStringAsync("af", enabled ? QByteArray("dynaudnorm=f=75:g=25:p=0.55") : QByteArray());
+    setPropertyStringAsync("af", buildAudioFilterChain(m_dialogueBoost, m_nightMode));
+}
+
+void MpvController::setAudioDelay(double seconds) {
+    if (!m_mpv) return;
+    m_audioDelay = seconds;
+    mpv_set_property_async(m_mpv, 0, "audio-delay", MPV_FORMAT_DOUBLE, &seconds);
+    emit audioDelayChanged(m_audioDelay);
+}
+
+void MpvController::adjustAudioDelay(double deltaSeconds) {
+    // Rounded to whole milliseconds so repeated 0.1 s steps don't drift (0.30000000000000004).
+    setAudioDelay(std::round((m_audioDelay + deltaSeconds) * 1000.0) / 1000.0);
+}
+
+void MpvController::setLoopFile(bool loop) {
+    if (!m_mpv) return;
+    m_loopFile = loop;
+    setPropertyStringAsync("loop-file", loop ? QByteArray("inf") : QByteArray("no"));
+}
+
+void MpvController::setSubtitleScale(double scale) {
+    if (!m_mpv) return;
+    mpv_set_property_async(m_mpv, 0, "sub-scale", MPV_FORMAT_DOUBLE, &scale);
+}
+
+void MpvController::setSubtitlePosition(int position) {
+    if (!m_mpv) return;
+    double pos = position;
+    mpv_set_property_async(m_mpv, 0, "sub-pos", MPV_FORMAT_DOUBLE, &pos);
+}
+
+void MpvController::setSubtitleBackground(bool on) {
+    if (!m_mpv) return;
+    setPropertyStringAsync("sub-border-style", on ? QByteArray("background-box") : QByteArray("outline-and-shadow"));
 }
 
 void MpvController::addSubtitleTrack(const QString& filePath) {
