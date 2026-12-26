@@ -92,10 +92,15 @@ int main(int argc, char* argv[]) {
         post(NSWindowDidExitFullScreenNotification);
         CHECK(exited == 3);
         // An exit that never reported its end (a failed exit) must not block later ones:
-        // one unfinished for longer than any animation is no longer waited for.
+        // one unfinished for longer than 3 s is no longer waited for, measured from its own
+        // start, so exits started in between don't keep it alive.
         post(NSWindowWillExitFullScreenNotification);
-        QThread::msleep(1600);
-        post(NSWindowWillExitFullScreenNotification);
+        QThread::msleep(2000);
+        post(NSWindowWillExitFullScreenNotification); // 2 s in: still a possible overlap
+        post(NSWindowDidExitFullScreenNotification);
+        CHECK(exited == 3);
+        QThread::msleep(1200);
+        post(NSWindowWillExitFullScreenNotification); // the failed one is 3.2 s old now
         post(NSWindowDidExitFullScreenNotification);
         CHECK(exited == 4);
         // After the integration is gone, a late notification must not call back.

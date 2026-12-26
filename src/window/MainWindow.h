@@ -113,6 +113,7 @@ private:
     // again when the animation ends.
     void setWindowGeometry(const QRect& rect);
     QPoint fitCenter() const;
+    void reapplyAfterFullscreenExit(); // the exit animation has ended (or 3 s have passed)
     void applyPiPGeometry();
     void fitAndPositionWindow(const QSize& targetSize, const QPoint& preferredCenter);
     void launchNewWindow(const QString& filePath);

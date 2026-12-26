@@ -286,11 +286,7 @@ bool MainWindow::initialize(bool cascade) {
             // and window level back: apply the last geometry we chose since, and the level.
             // This ends the waiting period (the platform reports only the end of the last
             // of overlapping exit animations).
-            if (!m_exitAnimating) return;
-            m_exitAnimating = false;
-            if (m_isFullscreen) return;
-            if (m_geometryAfterExit.isValid()) setGeometry(m_geometryAfterExit);
-            applyAlwaysOnTop(m_isAlwaysOnTop);
+            if (m_exitAnimating) reapplyAfterFullscreenExit();
         });
         m_platform->installHoverObserver(this, [this]() {
             // Hover while the app is in the background: same as a mouse move.
@@ -729,8 +725,8 @@ void MainWindow::exitFullscreen(bool refit) {
         m_geometryAfterExit = QRect();
         const quint64 exit = ++m_exitCount; // only this exit's timer may end its wait
         QTimer::singleShot(3000, this, [this, exit]() {
-            if (exit != m_exitCount) return;
-            m_exitAnimating = false;
+            if (exit != m_exitCount || !m_exitAnimating) return;
+            reapplyAfterFullscreenExit(); // the end was never reported: apply it now
         });
     }
     m_overlay->setFullscreen(false);
@@ -747,6 +743,13 @@ void MainWindow::exitFullscreen(bool refit) {
     }
     m_osdTimer->start(5000);
     updateRendererGeometry();
+}
+
+void MainWindow::reapplyAfterFullscreenExit() {
+    m_exitAnimating = false;
+    if (m_isFullscreen) return;
+    if (m_geometryAfterExit.isValid()) setGeometry(m_geometryAfterExit);
+    applyAlwaysOnTop(m_isAlwaysOnTop);
 }
 
 QPoint MainWindow::fitCenter() const {

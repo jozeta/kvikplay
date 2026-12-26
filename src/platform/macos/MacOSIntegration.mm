@@ -1,6 +1,7 @@
 #include "MacOSIntegration.h"
 #include "formats/FormatRegistry.h"
 #include <QWidget>
+#include <deque>
 #include <QWindow>
 #include <QDebug>
 #include <QUrl>
@@ -244,9 +245,8 @@ void MacOSIntegration::installFullscreenExitObserver(QWidget* widget, std::funct
     // Replaced, and removed again in the destructor, like the activation observer: a late
     // notification can never call into a destroyed MainWindow (nor touch m_exitsInFlight).
     removeFullscreenExitObservers();
-    m_exitsInFlight = 0;
-    int* inFlight = &m_exitsInFlight;
-    double* lastWill = &m_lastWillExitTime;
+    m_exitsInFlight.clear();
+    std::deque<double>* inFlight = &m_exitsInFlight;
 
     // AppKit posts "will exit" and "did exit" for every exit animation it runs. Exiting,
     // re-entering and exiting again can overlap two of them: report only the end of the
@@ -256,19 +256,20 @@ void MacOSIntegration::installFullscreenExitObserver(QWidget* widget, std::funct
                                        object:window
                                         queue:[NSOperationQueue mainQueue]
                                    usingBlock:^(NSNotification* /*note*/) {
-        // A failed exit posts "will" but never "did". An exit still unfinished after longer
-        // than any exit animation takes is no longer waited for, so it can't block this one.
+        // A failed exit posts "will" but never "did". One unfinished for longer than 3 s
+        // (MainWindow's own fallback), counted from its own start, is no longer waited for.
         const double now = [NSDate timeIntervalSinceReferenceDate];
-        if (*inFlight > 0 && now - *lastWill > 1.5) *inFlight = 0;
-        *lastWill = now;
-        ++*inFlight;
+        while (!inFlight->empty() && now - inFlight->front() > 3.0) inFlight->pop_front();
+        inFlight->push_back(now);
     }];
     id didToken = [center addObserverForName:NSWindowDidExitFullScreenNotification
                                       object:window
                                        queue:[NSOperationQueue mainQueue]
                                   usingBlock:^(NSNotification* /*note*/) {
-        if (*inFlight > 0) --*inFlight;
-        if (*inFlight == 0 && onExited) {
+        // A "did" doesn't say which exit it ends: drop the newest start time, so the
+        // oldest (possibly a failed exit's) is the one that ages out after 3 s.
+        if (!inFlight->empty()) inFlight->pop_back();
+        if (inFlight->empty() && onExited) {
             onExited();
         }
     }];
