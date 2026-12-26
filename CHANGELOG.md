@@ -4,6 +4,8 @@ All notable changes to Kvikplay. Newest first. Versions follow [semantic version
 
 ## Unreleased
 
+## 1.3.2 — 2026-12-26
+
 ### Fixed
 - macOS: picture-in-picture entered from fullscreen, a window size chosen in fullscreen, and
   the window's new shape after a file opened in fullscreen are applied again once the
