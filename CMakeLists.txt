@@ -68,6 +68,7 @@ set(KVIKPLAY_SOURCES
     src/app/DiagnosticsLog.cpp
     src/formats/FormatRegistry.h
     src/formats/FormatRegistry.cpp
+    src/config/EndOfFileAction.h
     src/config/SettingsManager.h
     src/config/SettingsManager.cpp
     src/player/PlaybackState.h

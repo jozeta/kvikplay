@@ -47,14 +47,50 @@ VolumeControl::VolumeControl(QWidget* parent)
 
     m_percentLabel->setAlignment(Qt::AlignCenter);
     m_percentLabel->setTextFormat(Qt::PlainText);
-    m_percentLabel->setStyleSheet(QStringLiteral("color: #ffffff; font-size: 11px; font-weight: 600; background: transparent;"));
     sliderLayout->addWidget(m_percentLabel);
 
-    m_slider->setRange(0, 100);
+    m_slider->setRange(0, kMaxVolume);
     m_slider->setAccessibleName(QStringLiteral("Volume"));
     m_slider->setValue(m_volume);
     m_slider->setCursor(Qt::PointingHandCursor);
     m_slider->setFocusPolicy(Qt::NoFocus);
+    sliderLayout->addWidget(m_slider, 1, Qt::AlignHCenter);
+
+    connect(m_slider, &QSlider::valueChanged, this, [this](int val) {
+        m_volume = val;
+        m_percentLabel->setText(QStringLiteral("%1%").arg(val));
+        updateIcon();
+        updateBoostStyle();
+        emit volumeChanged(val);
+    });
+
+    m_styledBoosted = !isBoosted(); // force the first style
+    updateBoostStyle();
+
+    m_sliderHideTimer->setSingleShot(true);
+    connect(m_sliderHideTimer, &QTimer::timeout, this, &VolumeControl::hideSlider);
+
+    updateIcon();
+}
+
+void VolumeControl::setVolume(int percent) {
+    m_volume = std::clamp(percent, 0, kMaxVolume);
+    m_slider->blockSignals(true);
+    m_slider->setValue(m_volume);
+    m_percentLabel->setText(QStringLiteral("%1%").arg(m_volume));
+    m_slider->blockSignals(false);
+    updateIcon();
+    updateBoostStyle();
+}
+
+void VolumeControl::updateBoostStyle() {
+    // Restyled only when crossing 100 %, not on every step (style sheets are costly).
+    const bool boosted = isBoosted();
+    if (boosted == m_styledBoosted) return;
+    m_styledBoosted = boosted;
+    const QString fill = boosted ? QStringLiteral("#ffb340") : QStringLiteral("#ffffff");
+    m_percentLabel->setStyleSheet(QStringLiteral(
+        "color: %1; font-size: 11px; font-weight: 600; background: transparent;").arg(fill));
     m_slider->setStyleSheet(QStringLiteral(
         "QSlider::groove:vertical {"
         "  background: rgba(255, 255, 255, 0.25);"
@@ -66,39 +102,16 @@ VolumeControl::VolumeControl(QWidget* parent)
         "  border-radius: 2px;"
         "}"
         "QSlider::add-page:vertical {"
-        "  background: #ffffff;"
+        "  background: %1;"
         "  border-radius: 2px;"
         "}"
         "QSlider::handle:vertical {"
-        "  background: #ffffff;"
+        "  background: %1;"
         "  height: 14px;"
         "  width: 14px;"
         "  margin: 0 -5px;"
         "  border-radius: 7px;"
-        "}"
-    ));
-    sliderLayout->addWidget(m_slider, 1, Qt::AlignHCenter);
-
-    connect(m_slider, &QSlider::valueChanged, this, [this](int val) {
-        m_volume = val;
-        m_percentLabel->setText(QStringLiteral("%1%").arg(val));
-        updateIcon();
-        emit volumeChanged(val);
-    });
-
-    m_sliderHideTimer->setSingleShot(true);
-    connect(m_sliderHideTimer, &QTimer::timeout, this, &VolumeControl::hideSlider);
-
-    updateIcon();
-}
-
-void VolumeControl::setVolume(int percent) {
-    m_volume = std::clamp(percent, 0, 100);
-    m_slider->blockSignals(true);
-    m_slider->setValue(m_volume);
-    m_percentLabel->setText(QStringLiteral("%1%").arg(m_volume));
-    m_slider->blockSignals(false);
-    updateIcon();
+        "}").arg(fill));
 }
 
 void VolumeControl::setMuted(bool muted) {

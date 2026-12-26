@@ -17,6 +17,10 @@ public:
     void setVolume(int percent);
     int volume() const { return m_volume; }
 
+    static constexpr int kMaxVolume = 150;
+    // Above 100 %: mpv amplifies, and the slider and percentage show it in a warning colour.
+    bool isBoosted() const { return m_volume > 100; }
+
     void setMuted(bool muted);
     bool isMuted() const { return m_isMuted; }
 
@@ -34,6 +38,7 @@ protected:
 
 private:
     void updateIcon();
+    void updateBoostStyle();
     void showSlider();
     void hideSlider();
 
@@ -45,6 +50,7 @@ private:
     QTimer* m_sliderHideTimer{nullptr};
 
     int m_volume{100};
+    bool m_styledBoosted{false};
     bool m_isMuted{false};
 };
 

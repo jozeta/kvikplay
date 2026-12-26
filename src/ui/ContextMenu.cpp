@@ -200,6 +200,41 @@ void ContextMenu::addPlayingItems(const MenuState& s) {
                                              .arg(static_cast<int>(std::round(s.subtitleDelay * 1000.0))));
         connect(reset, &QAction::triggered, this, &ContextMenu::subtitleDelayResetTriggered);
     }
+    subs->addSeparator();
+    QAction* larger = subs->addAction(QStringLiteral("Larger Text"));
+    larger->setEnabled(s.subtitleScale < 2.0 - 0.001);
+    connect(larger, &QAction::triggered, this, [this]() { emit subtitleScaleAdjusted(0.1); });
+    QAction* smaller = subs->addAction(QStringLiteral("Smaller Text"));
+    smaller->setEnabled(s.subtitleScale > 0.5 + 0.001);
+    connect(smaller, &QAction::triggered, this, [this]() { emit subtitleScaleAdjusted(-0.1); });
+    QAction* up = subs->addAction(QStringLiteral("Move Up"));
+    up->setEnabled(s.subtitlePosition > 50);
+    connect(up, &QAction::triggered, this, [this]() { emit subtitlePositionAdjusted(-5); });
+    QAction* down = subs->addAction(QStringLiteral("Move Down"));
+    down->setEnabled(s.subtitlePosition < 100);
+    connect(down, &QAction::triggered, this, [this]() { emit subtitlePositionAdjusted(5); });
+    QAction* box = subs->addAction(QStringLiteral("Background Box"));
+    box->setCheckable(true);
+    box->setChecked(s.subtitleBackground);
+    connect(box, &QAction::toggled, this, &ContextMenu::subtitleBackgroundToggled);
+    if (std::abs(s.subtitleScale - 1.0) > 0.001 || s.subtitlePosition != 100 || s.subtitleBackground) {
+        connect(subs->addAction(QStringLiteral("Reset Look")), &QAction::triggered,
+                this, &ContextMenu::subtitleLookResetTriggered);
+    }
+
+    // Audio timing, with the current offset in the label when there is one.
+    const int audioMs = static_cast<int>(std::round(s.audioDelay * 1000.0));
+    QMenu* timing = addMenu(audioMs == 0 ? QStringLiteral("Audio Timing")
+                                         : QStringLiteral("Audio Timing: %1%2 ms").arg(audioMs > 0 ? "+" : "").arg(audioMs));
+    QAction* audioEarlier = addHinted(timing, QStringLiteral("Play Audio 100 ms Earlier"), QKeySequence(Qt::SHIFT | Qt::Key_Z));
+    connect(audioEarlier, &QAction::triggered, this, [this]() { emit audioDelayAdjusted(-0.1); });
+    QAction* audioLater = addHinted(timing, QStringLiteral("Play Audio 100 ms Later"), QKeySequence(Qt::SHIFT | Qt::Key_X));
+    connect(audioLater, &QAction::triggered, this, [this]() { emit audioDelayAdjusted(0.1); });
+    if (audioMs != 0) {
+        timing->addSeparator();
+        connect(timing->addAction(QStringLiteral("Reset Audio Timing")), &QAction::triggered,
+                this, &ContextMenu::audioDelayResetTriggered);
+    }
 
     // Chapters
     if (!s.chapters.empty()) {
@@ -226,6 +261,11 @@ void ContextMenu::addPlayingItems(const MenuState& s) {
     QAction* prev = addHinted(this, QStringLiteral("Previous in Folder"), QKeySequence(Qt::Key_BracketLeft));
     prev->setEnabled(s.hasPreviousInFolder);
     connect(prev, &QAction::triggered, this, &ContextMenu::previousInFolderTriggered);
+
+    QAction* loop = addHinted(this, QStringLiteral("Loop This Video"), QKeySequence(Qt::Key_L));
+    loop->setCheckable(true);
+    loop->setChecked(s.loopFile);
+    connect(loop, &QAction::toggled, this, &ContextMenu::loopFileToggled);
 }
 
 void ContextMenu::addWindowItems(const MenuState& s) {
@@ -266,6 +306,11 @@ void ContextMenu::addToolItems(const MenuState& s) {
     boost->setChecked(s.dialogueBoost);
     connect(boost, &QAction::toggled, this, &ContextMenu::dialogueBoostToggled);
 
+    QAction* night = addAction(QStringLiteral("Night Mode"));
+    night->setCheckable(true);
+    night->setChecked(s.nightMode);
+    connect(night, &QAction::toggled, this, &ContextMenu::nightModeToggled);
+
     QAction* inspector = addHinted(this, QStringLiteral("Media Inspector"), QKeySequence(Qt::Key_I));
     inspector->setCheckable(true);
     inspector->setChecked(s.inspectorVisible);
@@ -285,6 +330,18 @@ void ContextMenu::addSettingsAndHelp(const MenuState& s) {
     startFs->setChecked(s.startInFullscreen);
     connect(startFs, &QAction::toggled, this, &ContextMenu::startInFullscreenToggled);
 
+    QMenu* ends = settings->addMenu(QStringLiteral("When a Video Ends"));
+    auto* endGroup = new QActionGroup(ends);
+    QAction* playNext = ends->addAction(QStringLiteral("Play Next in Folder"));
+    QAction* stop = ends->addAction(QStringLiteral("Stop"));
+    for (QAction* a : {playNext, stop}) {
+        a->setCheckable(true);
+        endGroup->addAction(a);
+    }
+    (s.endOfFileAction == EndOfFileAction::Stop ? stop : playNext)->setChecked(true);
+    connect(playNext, &QAction::triggered, this, [this]() { emit endOfFileActionSelected(EndOfFileAction::Next); });
+    connect(stop, &QAction::triggered, this, [this]() { emit endOfFileActionSelected(EndOfFileAction::Stop); });
+
     QMenu* external = settings->addMenu(QStringLiteral("Opening Files from %1").arg(kFileBrowser));
     auto* group = new QActionGroup(external);
     QAction* replace = external->addAction(QStringLiteral("Replace Current Video"));
@@ -302,8 +359,8 @@ void ContextMenu::addSettingsAndHelp(const MenuState& s) {
             this, &ContextMenu::fileAssociationsTriggered);
 
     // "&&": a single & would be eaten as an accelerator marker.
-    connect(addAction(QStringLiteral("Help && Shortcuts…")), &QAction::triggered,
-            this, &ContextMenu::helpTriggered);
+    QAction* help = addHinted(this, QStringLiteral("Help && Shortcuts…"), QKeySequence(Qt::Key_Question));
+    connect(help, &QAction::triggered, this, &ContextMenu::helpTriggered);
     connect(addAction(QStringLiteral("About Kvikplay")), &QAction::triggered,
             this, &ContextMenu::aboutTriggered);
     addSeparator();

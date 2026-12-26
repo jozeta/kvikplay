@@ -6,11 +6,9 @@
 #include <QStringList>
 #include <utility>
 #include <vector>
+#include "config/EndOfFileAction.h"
 
 namespace kvikplay {
-
-// What happens when a video plays to its end.
-enum class EndOfFileAction { Next, Stop };
 
 class SettingsManager : public QObject {
     Q_OBJECT

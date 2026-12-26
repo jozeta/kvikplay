@@ -9,6 +9,7 @@
 #include "ui/OsdNotification.h"
 #include "ui/PlaybackOverlay.h"
 #include "ui/TimelinePreviewCard.h"
+#include "ui/VolumeControl.h"
 
 using namespace kvikplay;
 
@@ -86,6 +87,21 @@ int main(int argc, char* argv[]) {
     CHECK(overlay->isInteracting());
     volume->setSliderDown(false);
     CHECK(!overlay->isInteracting());
+
+    std::cout << "[TestOverlayBehaviour] Volume goes to 150 %, above 100 % shown as boosted..." << std::endl;
+    {
+        auto* vc = overlay->findChild<VolumeControl*>();
+        CHECK(vc != nullptr);
+        CHECK(volume->maximum() == 150);
+        vc->setVolume(140);
+        CHECK(volume->value() == 140 && vc->volume() == 140 && vc->isBoosted());
+        vc->setVolume(90);
+        CHECK(!vc->isBoosted());
+        vc->setVolume(400);
+        CHECK(vc->volume() == 150);
+        vc->setVolume(100);
+        CHECK(!vc->isBoosted());
+    }
 
     std::cout << "[TestOverlayBehaviour] A thumbnail for an older hover is dropped..." << std::endl;
     auto* card = overlay->findChild<TimelinePreviewCard*>();

@@ -4,7 +4,7 @@
 // tested: the audio filter chain, what the end of a video does, and when to read ahead.
 
 #include <QByteArray>
-#include "config/SettingsManager.h"
+#include "config/EndOfFileAction.h"
 
 namespace kvikplay {
 

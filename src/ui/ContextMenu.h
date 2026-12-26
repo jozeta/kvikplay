@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <vector>
 #include "player/MediaInfo.h"
+#include "config/EndOfFileAction.h"
 
 namespace kvikplay {
 
@@ -26,6 +27,13 @@ struct MenuState {
     bool pictureInPicture{false};
     bool alwaysOnTop{false};
     bool dialogueBoost{false};
+    bool nightMode{false};
+    double audioDelay{0.0};
+    bool loopFile{false};
+    EndOfFileAction endOfFileAction{EndOfFileAction::Next};
+    double subtitleScale{1.0};
+    int subtitlePosition{100};
+    bool subtitleBackground{false};
     bool inspectorVisible{false};
     bool reverseTrackpad{false};
     bool startInFullscreen{false};
@@ -58,6 +66,13 @@ signals:
     void addSubtitleFileTriggered();
     void subtitleDelayAdjusted(double deltaSeconds);
     void subtitleDelayResetTriggered();
+    void subtitleScaleAdjusted(double delta);      // +0.1 larger, -0.1 smaller
+    void subtitlePositionAdjusted(int delta);      // -5 up, +5 down (mpv sub-pos)
+    void subtitleBackgroundToggled(bool on);
+    void subtitleLookResetTriggered();
+    void audioDelayAdjusted(double deltaSeconds);
+    void audioDelayResetTriggered();
+    void loopFileToggled(bool loop);
     void chapterSelected(double startSeconds);
     void nextInFolderTriggered();
     void previousInFolderTriggered();
@@ -69,10 +84,12 @@ signals:
     // Tools
     void screenshotTriggered();
     void dialogueBoostToggled(bool enabled);
+    void nightModeToggled(bool enabled);
     void inspectorToggled();
     // Settings
     void reverseTrackpadToggled(bool reversed);
     void startInFullscreenToggled(bool on);
+    void endOfFileActionSelected(kvikplay::EndOfFileAction action);
     void externalOpenNewWindowToggled(bool newWindow);
     void fileAssociationsTriggered();
     // Help

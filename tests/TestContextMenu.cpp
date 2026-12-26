@@ -2,6 +2,7 @@
 #include <QApplication>
 #include <QMenu>
 #include <QSignalSpy>
+#include <cmath>
 #include <iostream>
 #include "ui/ContextMenu.h"
 
@@ -65,7 +66,7 @@ int main(int argc, char* argv[]) {
     // Shortcut hints are visible (macOS hides context-menu shortcuts unless asked).
     CHECK(find(menu, QStringLiteral("Pause"))->isShortcutVisibleInContextMenu());
     CHECK(find(menu, QStringLiteral("Speed: 1.25×")) != nullptr);
-    CHECK(find(menu, QStringLiteral("Audio")) == nullptr);       // one audio track: nothing to choose
+    CHECK(find(menu, QStringLiteral("Audio:")) == nullptr);      // one audio track: nothing to choose
     CHECK(find(menu, QStringLiteral("Chapter")) == nullptr);     // no chapters: hidden
     CHECK(find(menu, QStringLiteral("Subtitles: Swedish")) != nullptr);
     CHECK(find(menu, QStringLiteral("Next in Folder"))->isEnabled());
@@ -108,6 +109,63 @@ int main(int argc, char* argv[]) {
 #endif
     CHECK(settingTexts.contains(QStringLiteral("Start in Fullscreen")));
     CHECK(settingTexts.contains(QStringLiteral("File Associations…")));
+
+    std::cout << "[TestContextMenu] 1.4.0: when a video ends, loop, night mode, audio timing, subtitle look..." << std::endl;
+    {
+        QMenu* settingsMenu = find(menu, QStringLiteral("Settings"))->menu();
+        QAction* endItem = find(*settingsMenu, QStringLiteral("When a Video Ends"));
+        CHECK(endItem != nullptr && endItem->menu() != nullptr);
+        QAction* playNext = find(*endItem->menu(), QStringLiteral("Play Next"));
+        QAction* stop = find(*endItem->menu(), QStringLiteral("Stop"));
+        CHECK(playNext && stop);
+        CHECK(playNext->isChecked() && !stop->isChecked());   // default
+        QSignalSpy endSpy(&menu, &ContextMenu::endOfFileActionSelected);
+        stop->trigger();
+        CHECK(endSpy.count() == 1);
+        CHECK(endSpy.at(0).at(0).value<EndOfFileAction>() == EndOfFileAction::Stop);
+
+        QAction* loop = find(menu, QStringLiteral("Loop This Video"));
+        CHECK(loop && loop->isCheckable() && !loop->isChecked());
+        QAction* night = find(menu, QStringLiteral("Night Mode"));
+        CHECK(night && night->isCheckable() && !night->isChecked());
+
+        QAction* timing = find(menu, QStringLiteral("Audio Timing"));
+        CHECK(timing && timing->menu());
+        CHECK(find(*timing->menu(), QStringLiteral("Reset")) == nullptr);   // nothing to reset at 0
+        QSignalSpy audioSpy(&menu, &ContextMenu::audioDelayAdjusted);
+        find(*timing->menu(), QStringLiteral("Play Audio 100 ms Later"))->trigger();
+        CHECK(audioSpy.count() == 1 && std::abs(audioSpy.at(0).at(0).toDouble() - 0.1) < 1e-9);
+
+        QMenu* subsMenu = find(menu, QStringLiteral("Subtitles"))->menu();
+        for (const char* item : {"Larger Text", "Smaller Text", "Move Up", "Move Down", "Background Box"}) {
+            if (!find(*subsMenu, QString::fromUtf8(item))) std::cerr << "  missing: " << item << std::endl;
+            CHECK(find(*subsMenu, QString::fromUtf8(item)) != nullptr);
+        }
+        CHECK(find(*subsMenu, QStringLiteral("Reset Look")) == nullptr);   // default look
+        QSignalSpy scaleSpy(&menu, &ContextMenu::subtitleScaleAdjusted);
+        find(*subsMenu, QStringLiteral("Larger Text"))->trigger();
+        CHECK(scaleSpy.count() == 1 && scaleSpy.at(0).at(0).toDouble() > 0.0);
+
+        MenuState t = s;
+        t.endOfFileAction = EndOfFileAction::Stop;
+        t.loopFile = true;
+        t.nightMode = true;
+        t.audioDelay = 0.3;
+        t.subtitleScale = 1.2;
+        t.subtitleBackground = true;
+        menu.rebuild(t);
+        endItem = find(*find(menu, QStringLiteral("Settings"))->menu(), QStringLiteral("When a Video Ends"));
+        CHECK(find(*endItem->menu(), QStringLiteral("Stop"))->isChecked());
+        CHECK(find(menu, QStringLiteral("Loop This Video"))->isChecked());
+        CHECK(find(menu, QStringLiteral("Night Mode"))->isChecked());
+        timing = find(menu, QStringLiteral("Audio Timing"));
+        CHECK(timing->text() == QStringLiteral("Audio Timing: +300 ms"));
+        CHECK(find(*timing->menu(), QStringLiteral("Reset Audio Timing")) != nullptr);
+        subsMenu = find(menu, QStringLiteral("Subtitles"))->menu();
+        CHECK(find(*subsMenu, QStringLiteral("Background Box"))->isChecked());
+        CHECK(find(*subsMenu, QStringLiteral("Reset Look")) != nullptr);
+        menu.rebuild(s);
+    }
 
     std::cout << "[TestContextMenu] Rebuilding does not pile up old submenus..." << std::endl;
     menu.rebuild(s);
