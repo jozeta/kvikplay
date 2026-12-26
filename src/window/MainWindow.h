@@ -109,9 +109,9 @@ private:
     void fitWindowToVideo(const VideoSize& video);
     void refitAfterLeavingFullscreenOrPiP();
     void exitFullscreen(bool refit);
-    // Applies a size change made right after leaving fullscreen now and, where the exit
-    // animates (macOS), once more when it has finished.
-    void applyAfterFullscreenExit(std::function<void()> action);
+    // setGeometry, remembered while a fullscreen exit animates (macOS) so it can be applied
+    // again when the animation ends.
+    void setWindowGeometry(const QRect& rect);
     void applyPiPGeometry();
     void fitAndPositionWindow(const QSize& targetSize, const QPoint& preferredCenter);
     void launchNewWindow(const QString& filePath);
@@ -160,7 +160,8 @@ private:
     ClickActivation m_activation;
     std::optional<VideoSize> m_lastVideoSize;   // last real video size from mpv
     std::optional<VideoSize> m_fittedVideoSize; // the video the normal window was sized for
-    std::function<void()> m_afterFullscreenExit;  // re-applied when an animated exit ends
+    bool m_exitAnimating{false};    // a native fullscreen exit animation is running
+    QRect m_geometryAfterExit;      // the last geometry set meanwhile, applied when it ends
     bool m_wasActiveOnRightPress{false};
     bool m_rightClickMenuShown{false};
     bool m_draggingWindow{false};

@@ -282,10 +282,13 @@ bool MainWindow::initialize(bool cascade) {
             m_activation.activated(QDateTime::currentMSecsSinceEpoch(), activatedByMouse);
         });
         m_platform->installFullscreenExitObserver(this, [this]() {
-            if (!m_afterFullscreenExit || m_isFullscreen) return;
-            auto action = std::move(m_afterFullscreenExit);
-            m_afterFullscreenExit = nullptr;
-            action();
+            // The native exit animation has ended and may have put the pre-fullscreen frame
+            // and window level back: apply the last geometry we chose since, and the level.
+            if (!m_exitAnimating) return;
+            m_exitAnimating = false;
+            if (m_isFullscreen) return;
+            if (m_geometryAfterExit.isValid()) setGeometry(m_geometryAfterExit);
+            applyAlwaysOnTop(m_isAlwaysOnTop);
         });
         m_platform->installHoverObserver(this, [this]() {
             // Hover while the app is in the background: same as a mouse move.
@@ -647,15 +650,14 @@ void MainWindow::applyPiPGeometry() {
     if (!scr) scr = QGuiApplication::primaryScreen();
     QRect scrRect = scr ? scr->availableGeometry() : QRect(0, 0, 1920, 1080);
 
-    setGeometry(scrRect.right() - pipW - 20, scrRect.bottom() - pipH - 20, pipW, pipH);
+    setWindowGeometry(QRect(scrRect.right() - pipW - 20, scrRect.bottom() - pipH - 20, pipW, pipH));
 }
 
 void MainWindow::togglePictureInPicture() {
     if (m_isPiP) {
         m_isPiP = false;
-        m_afterFullscreenExit = nullptr;
         if (m_prePiPGeometry.isValid()) {
-            setGeometry(m_prePiPGeometry);
+            setWindowGeometry(m_prePiPGeometry);
         }
         applyAlwaysOnTop(m_prePiPAlwaysOnTop);
         refitAfterLeavingFullscreenOrPiP();
@@ -673,12 +675,8 @@ void MainWindow::togglePictureInPicture() {
         m_prePiPAlwaysOnTop = m_isAlwaysOnTop;
         m_isPiP = true;
 
-        // Size and level both again after an animated exit: AppKit may restore either.
-        applyAfterFullscreenExit([this]() {
-            if (!m_isPiP || m_isFullscreen) return;
-            applyPiPGeometry();
-            applyAlwaysOnTop(true);
-        });
+        applyPiPGeometry();
+        applyAlwaysOnTop(true);
 
         m_overlay->showOsd(QStringLiteral("Picture-in-Picture"));
     }
@@ -722,34 +720,32 @@ void MainWindow::applyAlwaysOnTop(bool top) {
 void MainWindow::exitFullscreen(bool refit) {
     // Restore windowed mode size and position
     m_isFullscreen = false;
+    if (m_platform && m_platform->fullscreenExitIsAnimated()) {
+        // Until the exit animation ends, remember the last geometry we set (see the
+        // fullscreen-exit observer). If no notification comes, stop waiting after 3 s.
+        m_exitAnimating = true;
+        m_geometryAfterExit = QRect();
+        QTimer::singleShot(3000, this, [this]() { m_exitAnimating = false; });
+    }
     m_overlay->setFullscreen(false);
     showNormal();
     if (m_normalGeometry.isValid()) {
-        setGeometry(m_normalGeometry);
+        setWindowGeometry(m_normalGeometry);
     }
     if (m_platform) {
         m_platform->setWindowRounded(this, true);
     }
     setCursor(Qt::ArrowCursor);
-    m_afterFullscreenExit = nullptr;
-    // A file opened in fullscreen only changed the aspect lock: give the normal window that
-    // video's shape. The target is captured now, so applying it again after the animation
-    // doesn't depend on "still needs a refit" (the first application already recorded it).
-    if (refit && !m_isPiP && needsRefitAfterLeaving(m_fittedVideoSize, m_lastVideoSize)) {
-        const VideoSize video = *m_lastVideoSize;
-        applyAfterFullscreenExit([this, video]() {
-            if (!m_isFullscreen && !m_isPiP) fitWindowToVideo(video);
-        });
+    if (refit) {
+        refitAfterLeavingFullscreenOrPiP();
     }
     m_osdTimer->start(5000);
     updateRendererGeometry();
 }
 
-void MainWindow::applyAfterFullscreenExit(std::function<void()> action) {
-    action();
-    if (m_platform && m_platform->fullscreenExitIsAnimated()) {
-        m_afterFullscreenExit = std::move(action);
-    }
+void MainWindow::setWindowGeometry(const QRect& rect) {
+    setGeometry(rect);
+    if (m_exitAnimating) m_geometryAfterExit = rect;
 }
 
 void MainWindow::toggleFullscreen() {
@@ -771,8 +767,7 @@ void MainWindow::toggleFullscreen() {
 }
 
 void MainWindow::applyWindowScale(double scale) {
-    const bool leftFullscreen = m_isFullscreen;
-    if (leftFullscreen) {
+    if (m_isFullscreen) {
         toggleFullscreen();
     }
 
@@ -786,14 +781,7 @@ void MainWindow::applyWindowScale(double scale) {
     int targetW = static_cast<int>(std::round(dw * scale));
     int targetH = static_cast<int>(std::round(dh * scale));
 
-    const QSize target(targetW, targetH);
-    if (leftFullscreen) {
-        applyAfterFullscreenExit([this, target]() {
-            if (!m_isFullscreen) fitAndPositionWindow(target, geometry().center());
-        });
-    } else {
-        fitAndPositionWindow(target, geometry().center());
-    }
+    fitAndPositionWindow(QSize(targetW, targetH), geometry().center());
 
     m_overlay->showOsd(QStringLiteral("Size: %1%").arg(static_cast<int>(scale * 100)));
     m_overlay->showOverlay();
@@ -801,9 +789,6 @@ void MainWindow::applyWindowScale(double scale) {
 }
 
 void MainWindow::fitAndPositionWindow(const QSize& targetSize, const QPoint& preferredCenter) {
-    // A newer size decision wins over one waiting for the fullscreen exit animation to end
-    // (a stored action that runs this has already been taken out before it runs).
-    m_afterFullscreenExit = nullptr;
     // The screen under the preferred centre first: before the window is shown,
     // screen() is always the primary one, which pulled a window saved on a second
     // monitor back onto the main screen.
@@ -867,8 +852,7 @@ void MainWindow::fitAndPositionWindow(const QSize& targetSize, const QPoint& pre
         targetY = availGeo.top() + (availGeo.height() - h) / 2;
     }
 
-    resize(w, h);
-    move(targetX, targetY);
+    setWindowGeometry(QRect(targetX, targetY, w, h));
     m_normalGeometry = geometry();
 }
 
@@ -1100,7 +1084,7 @@ void MainWindow::mousePressEvent(QMouseEvent* event) {
 
         Qt::Edges edges = hitTestEdges(event->pos());
         if (edges != Qt::Edges() && windowHandle()) {
-            m_afterFullscreenExit = nullptr; // the user's own resize/move wins
+            m_geometryAfterExit = QRect(); // the user's own resize wins
             windowHandle()->startSystemResize(edges);
             event->accept();
             return;
@@ -1147,7 +1131,7 @@ void MainWindow::mouseMoveEvent(QMouseEvent* event) {
             if ((event->pos() - m_pressPos).manhattanLength() > 6) {
                 m_draggingWindow = true;
                 if (windowHandle()) {
-                    m_afterFullscreenExit = nullptr; // the user's own resize/move wins
+                    m_geometryAfterExit = QRect(); // the user's own move wins
                     windowHandle()->startSystemMove();
                 }
             }
